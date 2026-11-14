@@ -313,6 +313,8 @@ export type IdeaStatus = 'pending' | 'processing' | 'ready' | 'error' | 'archive
 
 /** Resultat de l'analyse d'un lien, ecrit par l'analyseur (worker). */
 export type IdeaAnalysis = {
+  /** Idee rangee dans le dossier « Masquees » (date), commune aux membres du voyage */
+  hidden_at?: string | null
   name: string
   kind: string
   summary: string
@@ -527,7 +529,7 @@ export type Database = {
       link_ideas: {
         Row: LinkIdea
         Insert: { url: string; platform?: string | null; note?: string | null; trip_id?: string | null }
-        Update: Partial<Pick<LinkIdea, 'trip_id' | 'status' | 'place_id' | 'note' | 'attempts' | 'error'>>
+        Update: Partial<Pick<LinkIdea, 'trip_id' | 'status' | 'place_id' | 'note' | 'attempts' | 'error' | 'analysis'>>
         Relationships: []
       }
       country_guides: {

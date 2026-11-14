@@ -58,6 +58,18 @@ export async function updateIdea(id: string, patch: Partial<Pick<LinkIdea, 'trip
   if (error) throw error
 }
 
+/**
+ * Ranger / sortir une idee du dossier « Masquees ». Le drapeau vit dans `analysis`
+ * (jsonb deja partage entre les membres du voyage), pas besoin de nouvelle colonne.
+ */
+export async function setIdeaHidden(idea: LinkIdea, hidden: boolean) {
+  const analysis = { ...(idea.analysis ?? {}), hidden_at: hidden ? new Date().toISOString() : null } as LinkIdea['analysis']
+  const { error } = await supabase.from('link_ideas').update({ analysis }).eq('id', idea.id)
+  if (error) throw error
+}
+
+export const isHidden = (idea: LinkIdea) => Boolean(idea.analysis?.hidden_at)
+
 export async function deleteIdea(id: string) {
   const { error } = await supabase.from('link_ideas').delete().eq('id', id)
   if (error) throw error
