@@ -42,6 +42,12 @@ async function currentTripId(): Promise<string | null> {
   return data?.[0]?.id ?? null
 }
 
+/** Toutes les URL d'un texte colle (plusieurs liens = plusieurs idees dans la file). */
+export function extractUrls(text: string): string[] {
+  const out = (text.match(/https?:\/\/[^\s<>"']+/gi) ?? []).map((u) => u.replace(/[).,;]+$/, ''))
+  return [...new Set(out)]
+}
+
 export async function addIdea(url: string, note: string | null, tripId: string | null): Promise<LinkIdea> {
   const trip = tripId ?? (await currentTripId().catch(() => null))
   const { data, error } = await supabase
@@ -75,10 +81,15 @@ export async function deleteIdea(id: string) {
   if (error) throw error
 }
 
-/** Relance une analyse en echec. */
+/** Relance une analyse en echec (ou bloquee) : elle repart en fin de file. */
 export async function retryIdea(id: string) {
-  await updateIdea(id, { status: 'pending', error: null })
+  await updateIdea(id, { status: 'pending', error: null, attempts: 0 })
 }
+
+/** Dans la file : en attente ou en cours. */
+export const inQueue = (x: LinkIdea) => x.status === 'pending' || x.status === 'processing'
+/** En cours depuis trop longtemps (analyseur coupe en pleine analyse...). */
+export const isStuck = (x: LinkIdea) => x.status === 'processing' && Date.now() - new Date(x.updated_at).getTime() > 12 * 60_000
 
 /**
  * Les idees visibles : toutes les miennes, et celles des voyages partages.

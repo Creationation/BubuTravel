@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { useDraft } from '../../lib/drafts'
 import { errorMessage } from '../../lib/errors'
-import { addIdea, extractUrl, useAnalyzerOnline } from '../../lib/ideas'
+import { addIdea, extractUrl, extractUrls, useAnalyzerOnline } from '../../lib/ideas'
+import { supabase } from '../../lib/supabase'
+import { useFeedback } from '../../context/FeedbackContext'
 import { useI18n } from '../../i18n/I18nContext'
 import { LinkIcon } from './icons'
 
@@ -12,6 +14,7 @@ import { LinkIcon } from './icons'
 export default function IdeaComposer({ tripId, initialUrl }: { tripId: string | null; initialUrl?: string }) {
   const { t } = useI18n()
   const online = useAnalyzerOnline()
+  const fb = useFeedback()
   const draft = useDraft<{ url: string; note: string }>({
     key: `idea:${tripId ?? 'wishlist'}`,
     kind: 'idea',
@@ -22,7 +25,8 @@ export default function IdeaComposer({ tripId, initialUrl }: { tripId: string | 
   })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const url = extractUrl(draft.value.url) ?? ''
+  const urls = extractUrls(draft.value.url)
+  const url = urls[0] ?? extractUrl(draft.value.url) ?? ''
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -30,8 +34,15 @@ export default function IdeaComposer({ tripId, initialUrl }: { tripId: string | 
     setBusy(true)
     setError(null)
     try {
-      await addIdea(url, draft.value.note.trim() || null, tripId)
+      const list = urls.length ? urls : [url]
+      const note = draft.value.note.trim() || null
+      for (const u of list) await addIdea(u, note, tripId)
       draft.clear()
+      if (list.length > 1) fb.toast(t('idea.queue.addedManyToast', { n: list.length }), { icon: '⏳' })
+      else {
+        const { count } = await supabase.from('link_ideas').select('id', { count: 'exact', head: true }).in('status', ['pending', 'processing'])
+        fb.toast(t('idea.queue.addedToast', { pos: Math.max(1, count ?? 1) }), { icon: '⏳' })
+      }
     } catch (err) {
       setError(errorMessage(err))
     } finally {

@@ -4,7 +4,9 @@ import AppShell from '../components/AppShell'
 import Reveal from '../components/Reveal'
 import IdeasByDay from '../components/hub/IdeasByDay'
 import IdeaComposer from '../components/hub/IdeaComposer'
-import { addIdea, extractUrl, useIdeas } from '../lib/ideas'
+import { addIdea, extractUrl, inQueue, useIdeas } from '../lib/ideas'
+import IdeaQueue from '../components/hub/IdeaQueue'
+import { useFeedback } from '../context/FeedbackContext'
 import { errorMessage } from '../lib/errors'
 import { useI18n } from '../i18n/I18nContext'
 
@@ -17,6 +19,7 @@ export default function IdeasPage() {
   const { t } = useI18n()
   const [params, setParams] = useSearchParams()
   const { ideas, loading } = useIdeas()
+  const fb = useFeedback()
   const [shareError, setShareError] = useState<string | null>(null)
   const handled = useRef(false)
 
@@ -26,6 +29,7 @@ export default function IdeasPage() {
     if (!shared) return
     handled.current = true
     addIdea(shared, null, null)
+      .then(() => fb.toast(t('idea.queue.addedManyToast', { n: 1 }), { icon: '⏳' }))
       .catch((err) => setShareError(errorMessage(err)))
       .finally(() => setParams({}, { replace: true }))
   }, [params, setParams])
@@ -53,7 +57,10 @@ export default function IdeasPage() {
               <p className="lede mx-auto mt-3 max-w-lg text-[15px]">{t('idea.emptyHint')}</p>
             </div>
           ) : (
-            <IdeasByDay ideas={ideas} />
+            <div className="space-y-8">
+              <IdeaQueue ideas={ideas} />
+              <IdeasByDay ideas={ideas.filter((x) => !inQueue(x) && x.status !== 'error')} />
+            </div>
           )}
         </div>
       </div>

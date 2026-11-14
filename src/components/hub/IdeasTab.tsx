@@ -1,4 +1,5 @@
-import { useIdeas } from '../../lib/ideas'
+import { inQueue, useIdeas } from '../../lib/ideas'
+import IdeaQueue from './IdeaQueue'
 import type { Trip } from '../../lib/types'
 import type { TripHub } from '../../lib/useTripHub'
 import { useI18n } from '../../i18n/I18nContext'
@@ -20,7 +21,10 @@ export default function IdeasTab({ trip }: { trip: Trip; hub: TripHub }) {
       {!loading && ideas.length === 0 ? (
         <p className="py-6 text-center text-text-muted">{t('idea.emptyHint')}</p>
       ) : (
-        <IdeasByDay ideas={ideas} defaultTripId={trip.id} />
+        <>
+          <IdeaQueue ideas={ideas} />
+          <IdeasByDay ideas={ideas.filter((x) => !inQueue(x) && x.status !== 'error')} defaultTripId={trip.id} />
+        </>
       )}
     </div>
   )
