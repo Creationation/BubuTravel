@@ -7,6 +7,7 @@ import CoverPicker from './CoverPicker'
 import type { Trip, TripStatus } from '../lib/types'
 import { errorMessage } from '../lib/errors'
 import { useT } from '../i18n/I18nContext'
+import { useTxForm } from '../context/TranslationContext'
 
 type Props = {
   trip?: Trip
@@ -18,11 +19,12 @@ type Props = {
 export default function TripForm({ trip, onDone, onCancel }: Props) {
   const t = useT()
   const { addTrip, editTrip } = usePlaces()
-  const [title, setTitle] = useState(trip?.title ?? '')
+  const { show, keep } = useTxForm()
+  const [title, setTitle] = useState(show(trip?.title) ?? '')
   const [start, setStart] = useState(trip?.start_date ?? '')
   const [end, setEnd] = useState(trip?.end_date ?? '')
   const [cover, setCover] = useState(trip?.cover_url ?? '')
-  const [notes, setNotes] = useState(trip?.notes ?? '')
+  const [notes, setNotes] = useState(show(trip?.notes) ?? '')
   const [status, setStatus] = useState<TripStatus>(trip?.status ?? 'planning')
   const [busy, setBusy] = useState(false)
   // Creation : les compagnons de voyage habituels, a cocher en un tap
@@ -49,11 +51,11 @@ export default function TripForm({ trip, onDone, onCancel }: Props) {
     setError(null)
     try {
       const payload = {
-        title: title.trim(),
+        title: keep(trip?.title, title.trim()),
         start_date: start || null,
         end_date: end || null,
         cover_url: cover.trim() || null,
-        notes: notes.trim() || null,
+        notes: keep(trip?.notes, notes.trim()) || null,
         status,
         checklist: trip?.checklist ?? [],
       }

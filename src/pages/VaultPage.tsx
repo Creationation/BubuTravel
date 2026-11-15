@@ -33,7 +33,7 @@ import EditButton from '../components/EditButton'
 import { useAiJobs } from '../context/AiJobsContext'
 import { flagOf } from '../lib/countries'
 import { countryId, countryName, sameCountryName, uniqueCountries } from '../lib/countryName'
-import { useTx } from '../context/TranslationContext'
+import { useTx, useTxForm } from '../context/TranslationContext'
 
 /**
  * Numeros importants ranges par pays : le titre automatique se termine par
@@ -492,17 +492,18 @@ function VaultForm({
   onSaved: () => void
 }) {
   const { t } = useI18n()
+  const { show, keep } = useTxForm()
   const [kind, setKind] = useState<VaultKind>(initialKind)
   const [form, setForm] = useState<VaultInput>({
     kind: initialKind,
-    title: item?.title ?? '',
+    title: show(item?.title) ?? '',
     holder: item?.holder ?? '',
     number: item?.number ?? '',
     expires: item?.expires ?? null,
     phone: item?.phone ?? '',
     email: item?.email ?? '',
     url: item?.url ?? '',
-    notes: item?.notes ?? '',
+    notes: show(item?.notes) ?? '',
     shared: item?.shared ?? true,
   })
   const [files, setFiles] = useState<File[]>([])
@@ -521,13 +522,13 @@ function VaultForm({
       const clean: VaultInput = {
         ...form,
         kind,
-        title: form.title.trim(),
+        title: keep(item?.title, form.title.trim()),
         holder: form.holder?.trim() || null,
         number: form.number?.replace(/\s+/g, ' ').trim() || null,
         phone: form.phone?.trim() || null,
         email: form.email?.trim() || null,
         url: form.url?.trim() || null,
-        notes: form.notes?.trim() || null,
+        notes: keep(item?.notes, form.notes?.trim()) || null,
       }
       await saveVaultItem(userId, clean, files, item, removed)
       onSaved()

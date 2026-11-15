@@ -1,7 +1,7 @@
-﻿import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
-import { needsTranslation, textHash } from '../lib/translate'
+import { guessLang, isTranslatable, textHash } from '../lib/translate'
 import type { Json, Lang } from '../lib/types'
 import { useI18n } from '../i18n/I18nContext'
 import { useAuth } from './AuthContext'
@@ -11,20 +11,26 @@ import { useAuth } from './AuthContext'
  * qui regarde : Diego lit tout en francais, Vesna tout en anglais, quel que
  * soit celui qui l'a ecrit. Le texte d'origine ne change jamais en base.
  *
- * - tx(texte) rend la traduction si on l'a deja, sinon le texte tel quel et
- *   demande la traduction en fond (une demande IA « translate », par lots).
- * - L'analyseur du VPS traduit avec Claude (Haiku) et range le resultat dans
- *   la demande ; l'app le lit et le garde en cache sur l'appareil.
+ * Chaque texte est traduit UNE seule fois, puis range en base dans les deux
+ * langues (table translations, migration 029) :
+ *  1. tx(texte) cherche d'abord dans le cache de l'appareil ;
+ *  2. sinon dans la table (get_translations, par lots, sans IA) ;
+ *  3. seulement si le texte n'y est pas encore : une demande « translate »
+ *     a l'analyseur du VPS (Claude Haiku), qui range les deux versions en base.
+ * Un texte qu'on vient d'ecrire dans sa propre langue est aussi envoye une
+ * fois, pour que la traduction soit deja prete pour l'autre voyageur.
  */
 
 type Item = { h: string; text: string }
 type TxFn = <T extends string | null | undefined>(text: T) => T
+type Pair = { h: string; fr?: string; en?: string; text?: string }
 
 const CACHE_KEY = 'bubutravel:tx:v1'
-const MAX_CACHE = 6000
+const MAX_CACHE = 8000
 const BATCH = 40
 const RETRY_MS = 10 * 60 * 1000
 const POLL_MS = 3000
+const OTHER: Record<Lang, Lang> = { fr: 'en', en: 'fr' }
 
 const Ctx = createContext<{ tx: TxFn; version: number } | null>(null)
 
@@ -49,50 +55,61 @@ function writeCache(cache: Map<string, string>) {
   }
 }
 
-type JobRow = { id: string; status: string; input: { lang?: Lang; items?: Item[] } | null; result: { items?: Item[] } | null }
+type JobRow = { id: string; status: string; input: { lang?: Lang; items?: Item[] } | null; result: { items?: Pair[] } | null }
 
 export function TranslationProvider({ children }: { children: ReactNode }) {
   const { lang } = useI18n()
   const { user } = useAuth()
   const cache = useRef<Map<string, string>>(new Map(Object.entries(readCache())))
-  /** Cle demandee -> moment de la demande (pour ne pas redemander en boucle). */
+  /** Empreinte deja cherchee/demandee -> moment (pour ne pas redemander en boucle). */
   const asked = useRef<Map<string, number>>(new Map())
-  /** Demandes en cours : id de la demande -> langue. */
+  /** Demandes a l'analyseur en cours : id -> langue de celui qui a demande. */
   const inflight = useRef<Map<string, Lang>>(new Map())
-  const wanted = useRef<Map<string, Item & { lang: Lang }>>(new Map())
-  const flushTimer = useRef<number | undefined>(undefined)
+  /** Textes a chercher dans la table au prochain lot. */
+  const lookup = useRef<Map<string, Item>>(new Map())
+  const lookupTimer = useRef<number | undefined>(undefined)
   const pollTimer = useRef<number | undefined>(undefined)
+  const rpcOk = useRef(true)
   const disabled = useRef(false)
   const [version, setVersion] = useState(0)
 
-  const absorb = useCallback((rows: JobRow[]) => {
+  /** Range une traduction (les deux langues si on les a). */
+  const store = useCallback((pairs: Pair[], fallbackLang?: Lang) => {
     let changed = false
-    for (const row of rows) {
-      const l = row.input?.lang
-      if (!l) continue
-      if (row.status === 'ready') {
-        for (const it of row.result?.items ?? []) {
-          if (!it?.h || typeof it.text !== 'string') continue
-          const key = `${l}:${it.h}`
-          if (cache.current.get(key) !== it.text) {
-            cache.current.delete(key)
-            cache.current.set(key, it.text)
-            changed = true
-          }
-        }
-        inflight.current.delete(row.id)
-      } else if (row.status === 'error') {
-        inflight.current.delete(row.id)
-      } else {
-        inflight.current.set(row.id, l)
-        for (const it of row.input?.items ?? []) asked.current.set(`${l}:${it.h}`, Date.now())
-      }
+    const put = (key: string, val: string) => {
+      if (cache.current.get(key) === val) return
+      cache.current.delete(key)
+      cache.current.set(key, val)
+      changed = true
+    }
+    for (const p of pairs) {
+      if (!p?.h) continue
+      if (typeof p.fr === 'string' && p.fr) put(`fr:${p.h}`, p.fr)
+      if (typeof p.en === 'string' && p.en) put(`en:${p.h}`, p.en)
+      if (typeof p.text === 'string' && p.text && fallbackLang) put(`${fallbackLang}:${p.h}`, p.text)
     }
     if (changed) {
       writeCache(cache.current)
       setVersion((v) => v + 1)
     }
   }, [])
+
+  const absorb = useCallback(
+    (rows: JobRow[]) => {
+      for (const row of rows) {
+        if (row.status === 'ready') {
+          store(row.result?.items ?? [], row.input?.lang)
+          inflight.current.delete(row.id)
+        } else if (row.status === 'error') {
+          inflight.current.delete(row.id)
+        } else {
+          inflight.current.set(row.id, row.input?.lang ?? 'fr')
+          for (const it of row.input?.items ?? []) asked.current.set(it.h, Date.now())
+        }
+      }
+    },
+    [store],
+  )
 
   const poll = useCallback(async () => {
     window.clearTimeout(pollTimer.current)
@@ -105,12 +122,11 @@ export function TranslationProvider({ children }: { children: ReactNode }) {
     if (inflight.current.size) pollTimer.current = window.setTimeout(() => void poll(), POLL_MS)
   }, [absorb])
 
-  // Au demarrage : les traductions des derniers jours (autre appareil, app
-  // fermee pendant la traduction) et les demandes encore en cours.
+  // Au demarrage : les demandes encore en cours (app fermee pendant la traduction)
   useEffect(() => {
     if (!user) return
     let active = true
-    const since = new Date(Date.now() - 7 * 86400000).toISOString()
+    const since = new Date(Date.now() - 2 * 86400000).toISOString()
     void supabase
       .from('ai_jobs')
       .select('id, status, input, result')
@@ -118,7 +134,7 @@ export function TranslationProvider({ children }: { children: ReactNode }) {
       .eq('kind', 'translate')
       .gt('created_at', since)
       .order('created_at', { ascending: true })
-      .limit(200)
+      .limit(100)
       .then(({ data }) => {
         if (!active) return
         absorb((data ?? []) as unknown as JobRow[])
@@ -130,26 +146,19 @@ export function TranslationProvider({ children }: { children: ReactNode }) {
   }, [user, absorb, poll])
 
   useEffect(() => () => {
-    window.clearTimeout(flushTimer.current)
+    window.clearTimeout(lookupTimer.current)
     window.clearTimeout(pollTimer.current)
   }, [])
 
-  const flush = useCallback(async () => {
-    if (!user || disabled.current) return
-    const items = [...wanted.current.values()]
-    wanted.current.clear()
-    const byLang = new Map<Lang, Item[]>()
-    for (const it of items) {
-      const list = byLang.get(it.lang) ?? []
-      list.push({ h: it.h, text: it.text })
-      byLang.set(it.lang, list)
-    }
-    for (const [l, list] of byLang) {
-      for (let i = 0; i < list.length; i += BATCH) {
-        const chunk = list.slice(i, i + BATCH)
+  /** Textes absents de la table : une demande a l'analyseur, par lots. */
+  const askAnalyzer = useCallback(
+    async (items: Item[]) => {
+      if (!user || disabled.current || !items.length) return
+      for (let i = 0; i < items.length; i += BATCH) {
+        const chunk = items.slice(i, i + BATCH)
         const { data, error } = await supabase
           .from('ai_jobs')
-          .insert({ kind: 'translate', trip_id: null, input: { lang: l, items: chunk } as unknown as Json })
+          .insert({ kind: 'translate', trip_id: null, input: { lang, both: true, items: chunk } as unknown as Json })
           .select('id')
           .single()
         if (error) {
@@ -157,43 +166,77 @@ export function TranslationProvider({ children }: { children: ReactNode }) {
           disabled.current = true
           return
         }
-        inflight.current.set((data as { id: string }).id, l)
+        inflight.current.set((data as { id: string }).id, lang)
       }
-    }
-    void poll()
-  }, [user, poll])
-
-  const request = useCallback(
-    (key: string, item: Item & { lang: Lang }) => {
-      const at = asked.current.get(key)
-      if (at && Date.now() - at < RETRY_MS) return
-      asked.current.set(key, Date.now())
-      wanted.current.set(key, item)
-      window.clearTimeout(flushTimer.current)
-      flushTimer.current = window.setTimeout(() => void flush(), 700)
+      void poll()
     },
-    [flush],
+    [user, lang, poll],
+  )
+
+  /** Lot de recherche dans la table des traductions (aucun appel a l'IA). */
+  const flushLookup = useCallback(async () => {
+    const items = [...lookup.current.values()]
+    lookup.current.clear()
+    if (!items.length) return
+    let missing = items
+    if (rpcOk.current) {
+      const found = new Set<string>()
+      for (let i = 0; i < items.length; i += 400) {
+        const chunk = items.slice(i, i + 400)
+        const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: { hash: string; fr: string; en: string }[] | null; error: unknown }>
+        const { data, error } = await rpc('get_translations', { p_hashes: chunk.map((x) => x.h) })
+        if (error) {
+          // Migration 029 pas encore appliquee : on passe directement par l'analyseur
+          rpcOk.current = false
+          break
+        }
+        const rows = (data ?? []).map((r) => ({ h: r.hash, fr: r.fr, en: r.en }))
+        store(rows)
+        for (const r of rows) found.add(r.h)
+      }
+      missing = items.filter((x) => !found.has(x.h))
+    }
+    await askAnalyzer(missing)
+  }, [store, askAnalyzer])
+
+  const queueLookup = useCallback(
+    (item: Item) => {
+      const at = asked.current.get(item.h)
+      if (at && Date.now() - at < RETRY_MS) return
+      asked.current.set(item.h, Date.now())
+      lookup.current.set(item.h, item)
+      window.clearTimeout(lookupTimer.current)
+      lookupTimer.current = window.setTimeout(() => void flushLookup(), 400)
+    },
+    [flushLookup],
   )
 
   const tx = useCallback<TxFn>(
     <T extends string | null | undefined>(text: T): T => {
-      if (typeof text !== 'string' || !needsTranslation(text, lang)) return text
+      if (typeof text !== 'string' || !isTranslatable(text)) return text
       const source = text.trim().slice(0, 6000)
       const h = textHash(source)
-      const key = `${lang}:${h}`
-      const hit = cache.current.get(key)
+      const hit = cache.current.get(`${lang}:${h}`)
       if (hit !== undefined) return (hit || text) as T
-      if (user) request(key, { h, text: source, lang })
+      const guess = guessLang(source)
+      if (guess === lang) {
+        // Deja dans ma langue : rien a afficher de plus, mais on s'assure une
+        // seule fois que la version de l'autre voyageur existe en base
+        if (user && !cache.current.has(`${OTHER[lang]}:${h}`)) queueLookup({ h, text: source })
+        return text
+      }
+      if (user) queueLookup({ h, text: source })
       return text
     },
     // version : une nouvelle traduction arrivee doit redonner une fonction neuve
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lang, user, request, version],
+    [lang, user, queueLookup, version],
   )
 
   const value = useMemo(() => ({ tx, version }), [tx, version])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
+
 
 /**
  * tx(texte) : le contenu dans la langue de l'utilisateur. A utiliser pour tout
@@ -207,6 +250,40 @@ export function useTx(): TxFn {
 }
 
 const identity: TxFn = (text) => text
+
+/**
+ * Formulaires de modification : les champs s'ouvrent dans la langue de celui
+ * qui modifie (show), et a l'enregistrement un champ laisse tel quel garde
+ * le texte d'origine (keep), pour ne jamais remplacer l'original par sa
+ * traduction sans raison.
+ *
+ *   const { show, keep } = useTxForm()
+ *   const [notes, setNotes] = useState(show(stop.notes) ?? '')
+ *   ...save({ notes: keep(stop.notes, notes) })
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function useTxForm() {
+  const tx = useTx()
+  // Ce qui a ete affiche a l'ouverture, par texte d'origine
+  const shown = useRef(new Map<string, string>())
+  const show = useCallback(
+    <T extends string | null | undefined>(original: T): T => {
+      if (typeof original !== 'string') return original
+      const out = tx(original)
+      if (out !== original) shown.current.set(original, out)
+      return out
+    },
+    [tx],
+  )
+  const keep = useCallback(<C extends string | null | undefined>(original: string | null | undefined, current: C): C => {
+    if (typeof original === 'string' && typeof current === 'string') {
+      const was = shown.current.get(original)
+      if (was !== undefined && current.trim() === was.trim()) return original as C
+    }
+    return current
+  }, [])
+  return { show, keep }
+}
 
 /** Pour un rendu simple : <Tx>{note}</Tx> */
 export function Tx({ children }: { children: string | null | undefined }) {

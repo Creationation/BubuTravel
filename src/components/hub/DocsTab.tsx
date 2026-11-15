@@ -9,7 +9,7 @@ import { useI18n } from '../../i18n/I18nContext'
 import type { Key } from '../../i18n/fr'
 import { CloudOffIcon, DocIcon, PlusIcon, ShieldIcon, TrashIcon } from './icons'
 import EditButton from '../EditButton'
-import { useTx } from '../../context/TranslationContext'
+import { useTx, useTxForm } from '../../context/TranslationContext'
 
 export const DOC_KINDS: DocKind[] = [
   'passport',
@@ -242,13 +242,14 @@ function DocCard({
 
 function DocForm({ hub, doc, onDone }: { hub: TripHub; doc?: TripDocument; onDone: () => void }) {
   const { t } = useI18n()
+  const { show, keep } = useTxForm()
   const [kind, setKind] = useState<DocKind>(doc?.kind ?? 'passport')
-  const [title, setTitle] = useState(doc?.title ?? '')
+  const [title, setTitle] = useState(show(doc?.title) ?? '')
   const [holder, setHolder] = useState(doc?.holder ?? '')
   const [reference, setReference] = useState(doc?.reference ?? '')
   const [docDate, setDocDate] = useState(doc?.doc_date ?? '')
   const [validUntil, setValidUntil] = useState(doc?.valid_until ?? '')
-  const [notes, setNotes] = useState(doc?.notes ?? '')
+  const [notes, setNotes] = useState(show(doc?.notes) ?? '')
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -262,12 +263,12 @@ function DocForm({ hub, doc, onDone }: { hub: TripHub; doc?: TripDocument; onDon
     try {
       const fields = {
         kind,
-        title: title.trim(),
+        title: keep(doc?.title, title.trim()),
         holder: holder.trim() || null,
         reference: reference.trim() || null,
         doc_date: docDate || null,
         valid_until: validUntil || null,
-        notes: notes.trim() || null,
+        notes: keep(doc?.notes, notes.trim()) || null,
       }
       if (doc) {
         await hub.editDoc(doc.id, fields)

@@ -8,6 +8,7 @@ import { useT } from '../../i18n/I18nContext'
 import type { Key } from '../../i18n/fr'
 import { PinIcon, TransportIcon } from './icons'
 import { HostsEditor } from './HostContacts'
+import { useTxForm } from '../../context/TranslationContext'
 
 export const MODES: TransportMode[] = ['plane', 'train', 'bus', 'boat', 'car', 'taxi', 'motorbike', 'other']
 export const modeKey = (m: TransportMode): Key => `mode.${m}` as Key
@@ -54,9 +55,18 @@ export default function StopForm({
   onDelete?: () => Promise<unknown>
 }) {
   const t = useT()
-  const [draft, setDraft] = useState<Draft>(() =>
-    stop ? { ...EMPTY, ...stripMeta(stop) } : { ...EMPTY, arrive_date: defaultArrive ?? null },
-  )
+  const { show, keep } = useTxForm()
+  const [draft, setDraft] = useState<Draft>(() => {
+    if (!stop) return { ...EMPTY, arrive_date: defaultArrive ?? null }
+    const d: Draft = { ...EMPTY, ...stripMeta(stop) }
+    // Textes libres affiches dans la langue de celui qui modifie
+    return {
+      ...d,
+      transport_details: show(d.transport_details) ?? null,
+      notes: show(d.notes) ?? null,
+      hosts: d.hosts?.map((h) => (h.note ? { ...h, note: show(h.note) } : h)),
+    }
+  })
   const [query, setQuery] = useState(stop?.name ?? '')
   const [results, setResults] = useState<GeoResult[]>([])
   const [searching, setSearching] = useState(false)
@@ -114,7 +124,22 @@ export default function StopForm({
     setBusy(true)
     setError(null)
     try {
-      await onSave({ ...draft, name })
+      // Un champ laisse tel qu'affiche garde son texte d'origine
+      const origNotes = (stop?.hosts ?? []).map((h) => h.note)
+      const hosts = draft.hosts?.map((h) => {
+        for (const o of origNotes) {
+          const k = keep(o, h.note)
+          if (k !== h.note) return { ...h, note: k }
+        }
+        return h
+      })
+      await onSave({
+        ...draft,
+        name,
+        transport_details: keep(stop?.transport_details, draft.transport_details),
+        notes: keep(stop?.notes, draft.notes),
+        hosts,
+      })
     } catch (err) {
       setError(errorMessage(err))
       setBusy(false)

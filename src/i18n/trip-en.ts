@@ -693,6 +693,7 @@ export const tripEn: Record<keyof typeof tripFr, string> = {
   'host.found': "Found: {n}",
   'host.notFound': "Nothing reliable found (private contact?)",
   'host.failed': "The search failed",
+  'map.events': "Events ({n})",
   'host.scan': "Read my screenshots",
   'host.scanHint': "Booking screenshots or PDF, messages from the host: the AI pulls out the name, phone, email, address, check-in times and arrival instructions.",
   'host.scanning': "Reading the screenshots…",

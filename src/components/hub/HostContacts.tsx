@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import type { StopHost } from '../../lib/types'
 import { useAiJobs } from '../../context/AiJobsContext'
 import { useFeedback } from '../../context/FeedbackContext'
-import { useTx } from '../../context/TranslationContext'
+import { useTx, useTxForm } from '../../context/TranslationContext'
 import { useI18n, useT } from '../../i18n/I18nContext'
 import { compressImage } from '../../lib/images'
 import { createDocument } from '../../lib/tripApi'
@@ -128,6 +128,7 @@ export function HostCards({
 }) {
   const t = useT()
   const tx = useTx()
+  const { show, keep } = useTxForm()
   const { lang } = useI18n()
   const { jobs, queue, retry } = useAiJobs()
   const fb = useFeedback()
@@ -204,7 +205,7 @@ export function HostCards({
   }
 
   function edit(index: number) {
-    setDraft({ ...EMPTY_HOST, ...all[index] })
+    setDraft({ ...EMPTY_HOST, ...all[index], note: show(all[index]?.note) ?? '' })
     setEditing(index)
     setError(null)
   }
@@ -214,7 +215,7 @@ export function HostCards({
     setBusy(true)
     setError(null)
     try {
-      await onSave(all.map((h, i) => (i === editing ? { ...draft, name: draft.name.trim(), phone: draft.phone.trim(), email: draft.email.trim(), stay: draft.stay.trim(), note: draft.note.trim() } : h)))
+      await onSave(all.map((h, i) => (i === editing ? { ...draft, name: draft.name.trim(), phone: draft.phone.trim(), email: draft.email.trim(), stay: draft.stay.trim(), note: keep(h.note, draft.note.trim()) } : h)))
       setEditing(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))

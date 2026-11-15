@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { usePlaces } from '../context/PlacesContext'
 import { useTracker } from '../context/TrackerContext'
 import { reverseGeocode } from '../lib/geocode'
@@ -10,6 +10,7 @@ import AppShell from '../components/AppShell'
 import MapCanvas from '../components/MapCanvas'
 import TripStopsLayer, { useCurrentTripStops } from '../components/TripStopsLayer'
 import CountriesLayer from '../components/CountriesLayer'
+import EventsLayer, { useMapEvents } from '../components/EventsLayer'
 import CountryPanel from '../components/CountryPanel'
 import type { CountryProps } from '../lib/worldCountries'
 import PlaceSidebar from '../components/PlaceSidebar'
@@ -31,7 +32,10 @@ type Panel =
   | { kind: 'track'; id: string }
 
 export default function MapPage() {
-  const { places, tracks, loading, pushTrack } = usePlaces()
+  const { places, tracks, events, loading, pushTrack } = usePlaces()
+  const navigate = useNavigate()
+  // Evenements sur la carte (🎟️), affichables ou non ; memes filtres que les lieux
+  const [showEvents, setShowEvents] = useState(true)
   const { recording } = useTracker()
   const [params, setParams] = useSearchParams()
   const [panel, setPanel] = useState<Panel>({ kind: 'none' })
@@ -211,6 +215,7 @@ export default function MapPage() {
       })),
     [filtered],
   )
+  const mapEventList = useMapEvents(events, places, filter)
   const trackLines = useMemo(
     () => tracks.map((t) => ({ id: t.id, name: t.name, points: t.points })),
     [tracks],
@@ -234,6 +239,15 @@ export default function MapPage() {
             )}
           </div>
           <div className="nav-scroll -mx-4 flex items-center gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+            {mapEventList.length > 0 && (
+              <button
+                onClick={() => setShowEvents((v) => !v)}
+                className={`btn btn-xs shrink-0 sm:px-5 sm:py-2.5 sm:text-[13px] ${showEvents ? 'btn-accent' : ''}`}
+                aria-pressed={showEvents}
+              >
+                🎟️ {t('map.events', { n: mapEventList.length })}
+              </button>
+            )}
             <button onClick={() => void scanHere()} className="btn btn-xs shrink-0 sm:px-5 sm:py-2.5 sm:text-[13px]" disabled={scanning}>
               {scanning ? t('map.locating') : t('map.here')}
             </button>
@@ -295,6 +309,15 @@ export default function MapPage() {
                 }}
               />
               <TripStopsLayer stops={tripStops.stops} />
+              {showEvents && (
+                <EventsLayer
+                  items={mapEventList}
+                  onOpen={(it) => {
+                    if (it.place) selectPlace(it.place)
+                    else navigate('/evenements')
+                  }}
+                />
+              )}
             </MapCanvas>
 
             {country && (

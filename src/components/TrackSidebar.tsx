@@ -6,15 +6,16 @@ import type { Track } from '../lib/types'
 import { errorMessage } from '../lib/errors'
 import { useI18n } from '../i18n/I18nContext'
 import { fmtNum } from '../i18n/current'
-import { useTx } from '../context/TranslationContext'
+import { useTx, useTxForm } from '../context/TranslationContext'
 
 export default function TrackSidebar({ track, onClose }: { track: Track; onClose: () => void }) {
   const { t, locale } = useI18n()
   const tx = useTx()
+  const { show, keep } = useTxForm()
   const { trips, removeTrack } = usePlaces()
-  const [name, setName] = useState(track.name)
+  const [name, setName] = useState(show(track.name))
   const [tripId, setTripId] = useState(track.trip_id ?? '')
-  const [notes, setNotes] = useState(track.notes ?? '')
+  const [notes, setNotes] = useState(show(track.notes) ?? '')
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -27,9 +28,9 @@ export default function TrackSidebar({ track, onClose }: { track: Track; onClose
     setError(null)
     try {
       await updateTrack(track.id, {
-        name: name.trim() || t('track.unnamed'),
+        name: keep(track.name, name.trim()) || t('track.unnamed'),
         trip_id: tripId || null,
-        notes: notes.trim() || null,
+        notes: keep(track.notes, notes.trim()) || null,
       })
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)

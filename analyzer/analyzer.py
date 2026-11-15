@@ -2085,25 +2085,57 @@ def guess_lang(text: str) -> str:
 # fiches IA...). Haiku traduit, un cache sur le VPS evite de retraduire.
 # --------------------------------------------------------------------------
 
-class TxItem(BaseModel):
+class TxPair(BaseModel):
     h: str
-    text: str = Field(description="Le texte dans la langue cible")
+    fr: str = Field(description="Le texte en français")
+    en: str = Field(description="Le texte en anglais")
 
 
 class TxBatch(BaseModel):
-    items: list[TxItem]
+    items: list[TxPair]
 
 
 TX_CACHE_PATH = Path(__file__).with_name("translations_cache.json")
 TX_CACHE_LOCK = threading.Lock()
-TX_CACHE: dict[str, str] | None = None
+TX_CACHE: dict[str, dict] | None = None
+TX_TABLE_OK: bool | None = None
 
 
-def tx_cache() -> dict[str, str]:
+def text_hash(text: str) -> str:
+    """Meme empreinte que l'app (cyrb53 sur les unites UTF-16, puis la longueur), en base 36."""
+    m = 0xFFFFFFFF
+    h1, h2 = 0xDEADBEEF, 0x41C6CE57
+    units = [int.from_bytes(text.encode("utf-16-le")[i : i + 2], "little") for i in range(0, len(text.encode("utf-16-le")), 2)]
+    for ch in units:
+        h1 = ((h1 ^ ch) * 2654435761) & m
+        h2 = ((h2 ^ ch) * 1597334677) & m
+    a = ((h1 ^ (h1 >> 16)) * 2246822507) & m
+    b = ((h2 ^ (h2 >> 13)) * 3266489909) & m
+    h1 = a ^ b
+    a = ((h2 ^ (h2 >> 16)) * 2246822507) & m
+    b = ((h1 ^ (h1 >> 13)) * 3266489909) & m
+    h2 = a ^ b
+    n = 4294967296 * (2097151 & h2) + h1
+
+    def b36(x: int) -> str:
+        digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+        out = ""
+        while True:
+            x, r = divmod(x, 36)
+            out = digits[r] + out
+            if x == 0:
+                return out
+
+    return b36(n) + b36(len(units))
+
+
+def tx_cache() -> dict[str, dict]:
+    """Secours si la table translations (migration 029) n'existe pas encore."""
     global TX_CACHE
     if TX_CACHE is None:
         try:
-            TX_CACHE = json.loads(TX_CACHE_PATH.read_text(encoding="utf-8"))
+            raw = json.loads(TX_CACHE_PATH.read_text(encoding="utf-8"))
+            TX_CACHE = {k: v for k, v in raw.items() if isinstance(v, dict)}
         except Exception:
             TX_CACHE = {}
     return TX_CACHE
@@ -2122,13 +2154,44 @@ def tx_cache_save() -> None:
         log(f"  avertissement : cache de traduction non enregistre ({str(err)[:100]})")
 
 
-TX_BRIEF = """Tu traduis le contenu d'une application de carnet de voyage partagée par deux voyageurs,
-l'un lit en français, l'autre en anglais. Traduis CHAQUE texte ci-dessous en {target}.
+def tx_table_get(hashes: list[str]) -> dict[str, dict]:
+    """Traductions deja rangees en base (table translations). {} si la table n'existe pas."""
+    global TX_TABLE_OK
+    if not hashes or TX_TABLE_OK is False:
+        return {}
+    out: dict[str, dict] = {}
+    try:
+        for i in range(0, len(hashes), 100):
+            rows = sb("GET", "translations", params={"hash": f"in.({','.join(hashes[i:i + 100])})", "select": "hash,fr,en"}) or []
+            out.update({r["hash"]: {"fr": r["fr"], "en": r["en"]} for r in rows})
+        TX_TABLE_OK = True
+    except Exception as err:
+        if "translations" in str(err) and ("404" in str(err) or "does not exist" in str(err) or "PGRST" in str(err)):
+            TX_TABLE_OK = False
+            log("  table translations absente (migration 029 a appliquer) : cache local du VPS en secours")
+        else:
+            raise
+    return out
+
+
+def tx_table_put(rows: list[dict]) -> None:
+    if not rows or TX_TABLE_OK is False:
+        return
+    try:
+        sb("POST", "translations", params={"on_conflict": "hash"}, body=rows, prefer="resolution=ignore-duplicates,return=minimal")
+    except Exception as err:
+        log(f"  avertissement : traductions non rangees en base ({str(err)[:120]})")
+
+
+TX_BRIEF = """Tu traduis le contenu d'une application de carnet de voyage partagée par deux voyageurs :
+l'un lit en français, l'autre en anglais. Pour CHAQUE texte ci-dessous, donne sa version française (fr)
+et sa version anglaise (en). Le texte est déjà dans l'une des deux langues : recopie-le tel quel dans
+cette langue-là, et traduis-le dans l'autre.
 Règles :
-- Si un texte est déjà en {target}, rends-le exactement tel quel.
 - Garde tels quels les noms propres (villes, hôtels, temples, restaurants, rues, plats, personnes),
   les emojis, les chiffres, les prix, les heures, les codes, les liens, les retours à la ligne et la ponctuation de liste.
 - Traduction naturelle et courte, même ton, rien d'ajouté ni d'enlevé, aucune explication.
+- Un nom propre seul (ex. « Wat Pho ») reste identique dans les deux langues.
 - Rends chaque texte avec le MÊME identifiant h, sans en oublier.
 
 {items}
@@ -2136,36 +2199,47 @@ Règles :
 
 
 def job_translate(req: dict, tmp: Path) -> dict:
-    lang = "en" if req.get("lang") == "en" else "fr"
-    items = [x for x in (req.get("items") or []) if isinstance(x, dict) and x.get("h") and isinstance(x.get("text"), str)][:60]
-    out: dict[str, str] = {}
-    todo = []
+    """
+    Traduit UNE fois chaque texte dans les deux langues et le range en base
+    (table translations). Ce qui y est deja ne repasse jamais par l'IA.
+    """
+    items = []
+    for x in (req.get("items") or [])[:60]:
+        if not isinstance(x, dict) or not isinstance(x.get("text"), str):
+            continue
+        text = x["text"][:6000]
+        # L'empreinte est recalculee ici : personne ne peut ranger une fausse
+        # traduction sous l'empreinte du texte d'un autre
+        if text_hash(text) != x.get("h"):
+            continue
+        items.append({"h": x["h"], "text": text})
+    out: dict[str, dict] = tx_table_get([x["h"] for x in items])
     with TX_CACHE_LOCK:
         cache = tx_cache()
         for x in items:
-            hit = cache.get(f"{lang}:{x['text']}")
-            if hit is not None:
-                out[x["h"]] = hit
-            else:
-                todo.append({"h": x["h"], "text": x["text"][:6000]})
+            if x["h"] not in out and x["h"] in cache:
+                out[x["h"]] = cache[x["h"]]
+    todo = [x for x in items if x["h"] not in out]
     for i in range(0, len(todo), 30):
         chunk = todo[i : i + 30]
-        prompt = TX_BRIEF.format(
-            target="anglais" if lang == "en" else "français",
-            items=json.dumps(chunk, ensure_ascii=False, indent=0),
-        )
+        prompt = TX_BRIEF.format(items=json.dumps(chunk, ensure_ascii=False, indent=0))
         data = claude_json(prompt, TxBatch, cwd=tmp, tools=["Read"], timeout=600, span=(10, 95))
-        by_h = {x["h"]: x["text"] for x in data.get("items") or [] if x.get("h")}
+        by_h = {x["h"]: x for x in data.get("items") or [] if x.get("h")}
+        rows = []
+        for x in chunk:
+            got = by_h.get(x["h"]) or {}
+            fr, en = (got.get("fr") or "").strip(), (got.get("en") or "").strip()
+            if not fr or not en:
+                continue
+            out[x["h"]] = {"fr": fr, "en": en}
+            rows.append({"hash": x["h"], "fr": fr, "en": en})
+        tx_table_put(rows)
         with TX_CACHE_LOCK:
             cache = tx_cache()
-            for x in chunk:
-                text = (by_h.get(x["h"]) or "").strip()
-                if not text:
-                    continue
-                out[x["h"]] = text
-                cache[f"{lang}:{x['text']}"] = text
+            for r in rows:
+                cache[r["hash"]] = {"fr": r["fr"], "en": r["en"]}
             tx_cache_save()
-    return {"items": [{"h": h, "text": t} for h, t in out.items()]}
+    return {"items": [{"h": h, "fr": v["fr"], "en": v["en"]} for h, v in out.items()], "translated": len(todo)}
 
 
 def cleanup_translate_jobs() -> None:

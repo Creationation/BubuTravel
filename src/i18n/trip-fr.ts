@@ -708,6 +708,7 @@ export const tripFr = {
   'host.found': "Trouvé : {n}",
   'host.notFound': "Rien de fiable trouvé (contact privé ?)",
   'host.failed': "La recherche a échoué",
+  'map.events': "Événements ({n})",
   'host.scan': "Lire mes captures",
   'host.scanHint': "Captures d'écran ou PDF de la réservation, messages de l'hôte : l'IA en tire le nom, le téléphone, l'email, l'adresse, les heures et les consignes d'arrivée.",
   'host.scanning': "Lecture des captures…",

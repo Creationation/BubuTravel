@@ -8,7 +8,7 @@ import type { Key } from '../i18n/fr'
 import { useT } from '../i18n/I18nContext'
 import { countryName, categoryLabel } from '../lib/countryName'
 import { placeName } from '../lib/discover'
-import { useTx } from '../context/TranslationContext'
+import { useTx, useTxForm } from '../context/TranslationContext'
 
 type Props = {
   event?: TravelEvent
@@ -31,12 +31,13 @@ const KINDS: Key[] = [
 export default function EventForm({ event, onDone, onCancel }: Props) {
   const t = useT()
   const tx = useTx()
+  const { show, keep } = useTxForm()
   const { places, trips, categories, addEvent, editEvent } = usePlaces()
 
   const [form, setForm] = useState({
-    title: event?.title ?? '',
-    kind: event?.kind ?? '',
-    description: event?.description ?? '',
+    title: show(event?.title) ?? '',
+    kind: show(event?.kind) ?? '',
+    description: show(event?.description) ?? '',
     organizer: event?.organizer ?? '',
     url: event?.url ?? '',
     allDay: event?.all_day ?? false,
@@ -47,7 +48,7 @@ export default function EventForm({ event, onDone, onCancel }: Props) {
     isFree: event?.is_free ?? false,
     price: event?.price === null || event?.price === undefined ? '' : String(event.price),
     currency: event?.currency ?? 'EUR',
-    bookingNote: event?.booking_note ?? '',
+    bookingNote: show(event?.booking_note) ?? '',
     placeId: event?.place_id ?? '',
     tripId: event?.trip_id ?? '',
     categoryId: event?.category_id ?? '',
@@ -81,9 +82,9 @@ export default function EventForm({ event, onDone, onCancel }: Props) {
         : null
 
       const payload = {
-        title: form.title.trim(),
-        kind: form.kind.trim() || null,
-        description: form.description.trim() || null,
+        title: keep(event?.title, form.title.trim()),
+        kind: keep(event?.kind, form.kind.trim()) || null,
+        description: keep(event?.description, form.description.trim()) || null,
         organizer: form.organizer.trim() || null,
         url: form.url.trim() || null,
         starts_at: startIso,
@@ -94,7 +95,7 @@ export default function EventForm({ event, onDone, onCancel }: Props) {
         is_free: form.isFree,
         price: form.isFree || !form.price.trim() ? null : Number(form.price.replace(',', '.')),
         currency: form.currency,
-        booking_note: form.bookingNote.trim() || null,
+        booking_note: keep(event?.booking_note, form.bookingNote.trim()) || null,
         place_id: form.placeId || null,
         trip_id: form.tripId || null,
         category_id: form.categoryId || null,

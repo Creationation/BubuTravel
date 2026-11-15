@@ -9,7 +9,7 @@ import type { Place, Trip, TripTodo } from '../../lib/types'
 import type { TripHub } from '../../lib/useTripHub'
 import { useI18n } from '../../i18n/I18nContext'
 import Portal from '../Portal'
-import { useTx } from '../../context/TranslationContext'
+import { useTx, useTxForm } from '../../context/TranslationContext'
 import { placeName } from '../../lib/discover'
 
 const DURATIONS: { min: number; label: string }[] = [
@@ -50,13 +50,14 @@ export function ActivityDialog({ trip, hub, day, place, onClose }: { trip: Trip;
   const { t, locale } = useI18n()
   const { add, edit, remove } = usePlaces()
   const fb = useFeedback()
+  const { show, keep } = useTxForm()
   const [name, setName] = useState(place?.name ?? '')
   const [date, setDate] = useState(place?.visit_date ?? day)
   const [time, setTime] = useState(place?.plan_time ?? '')
   const [minutes, setMinutes] = useState<number | null>(place?.plan_minutes ?? null)
   const [cost, setCost] = useState(place?.cost != null ? String(place.cost) : '')
   const [currency, setCurrency] = useState(place?.currency ?? 'EUR')
-  const [notes, setNotes] = useState(place?.notes ?? '')
+  const [notes, setNotes] = useState(show(place?.notes) ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -70,7 +71,7 @@ export function ActivityDialog({ trip, hub, day, place, onClose }: { trip: Trip;
     const c = Number(cost.replace(',', '.'))
     const fields = {
       name: name.trim().slice(0, 120), visit_date: date || null, plan_time: time || null, plan_minutes: minutes,
-      cost: cost.trim() && Number.isFinite(c) ? c : null, currency: currency || 'EUR', notes: notes.trim() || null,
+      cost: cost.trim() && Number.isFinite(c) ? c : null, currency: currency || 'EUR', notes: keep(place?.notes, notes.trim()) || null,
     }
     try {
       if (place) await edit(place.id, fields)
@@ -192,12 +193,13 @@ export function ActivityDialog({ trip, hub, day, place, onClose }: { trip: Trip;
 export function TodoDialog({ todo, hub, onClose }: { todo: TripTodo; hub: TripHub; onClose: () => void }) {
   const { t, locale } = useI18n()
   const tx = useTx()
+  const { show, keep } = useTxForm()
   const fb = useFeedback()
   const cur = hub.todos.find((x) => x.id === todo.id) ?? todo
-  const [title, setTitle] = useState(cur.title)
+  const [title, setTitle] = useState(show(cur.title))
   const [date, setDate] = useState(cur.due_at?.slice(0, 10) ?? '')
   const [time, setTime] = useState(cur.has_time && cur.due_at ? cur.due_at.slice(11, 16) : '')
-  const [notes, setNotes] = useState(cur.notes ?? '')
+  const [notes, setNotes] = useState(show(cur.notes) ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -245,7 +247,7 @@ export function TodoDialog({ todo, hub, onClose }: { todo: TripTodo; hub: TripHu
         onClick={() =>
           void run(() =>
             hub.editTodo(cur.id, {
-              title: title.trim() || cur.title, notes: notes.trim() || null,
+              title: keep(cur.title, title.trim()) || cur.title, notes: keep(cur.notes, notes.trim()) || null,
               due_at: date ? `${date}T${time || '09:00'}:00` : null, has_time: Boolean(date && time),
             }),
           )

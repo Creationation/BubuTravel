@@ -15,7 +15,7 @@ import ClampText from './ClampText'
 import { askReview } from './ReviewSheet'
 import { countryName, categoryLabel } from '../lib/countryName'
 import { placeName } from '../lib/discover'
-import { useTx } from '../context/TranslationContext'
+import { useTx, useTxForm } from '../context/TranslationContext'
 import { PencilIcon } from './hub/icons'
 
 type Props = {
@@ -28,6 +28,7 @@ type Props = {
 export default function PlaceSidebar({ place, onClose, onBack }: Props) {
   const t = useT()
   const tx = useTx()
+  const { show, keep } = useTxForm()
   const { user } = useAuth()
   const { remove, edit, trips, categories, categoryOf, bumpPhotoCount } = usePlaces()
   const [photos, setPhotos] = useState<Photo[]>([])
@@ -44,14 +45,14 @@ export default function PlaceSidebar({ place, onClose, onBack }: Props) {
     country: place.country,
     city: place.city ?? '',
     visit_date: place.visit_date ?? '',
-    notes: place.notes ?? '',
+    notes: show(place.notes) ?? '',
     category_id: place.category_id ?? '',
     cost: place.cost === null ? '' : String(place.cost),
     currency: place.currency ?? 'EUR',
     price_level: place.price_level,
     rating: place.rating,
-    review: place.review ?? '',
-    promo_note: place.promo_note ?? '',
+    review: show(place.review) ?? '',
+    promo_note: show(place.promo_note) ?? '',
     promo_code: place.promo_code ?? '',
     promo_until: place.promo_until ?? '',
   })
@@ -68,14 +69,14 @@ export default function PlaceSidebar({ place, onClose, onBack }: Props) {
       country: place.country,
       city: place.city ?? '',
       visit_date: place.visit_date ?? '',
-      notes: place.notes ?? '',
+      notes: show(place.notes) ?? '',
       category_id: place.category_id ?? '',
       cost: place.cost === null ? '' : String(place.cost),
       currency: place.currency ?? 'EUR',
       price_level: place.price_level,
       rating: place.rating,
-      review: place.review ?? '',
-      promo_note: place.promo_note ?? '',
+      review: show(place.review) ?? '',
+      promo_note: show(place.promo_note) ?? '',
       promo_code: place.promo_code ?? '',
       promo_until: place.promo_until ?? '',
     })
@@ -112,14 +113,14 @@ export default function PlaceSidebar({ place, onClose, onBack }: Props) {
         country: form.country.trim() || place.country,
         city: form.city.trim() || null,
         visit_date: form.visit_date || null,
-        notes: form.notes.trim() || null,
+        notes: keep(place.notes, form.notes.trim()) || null,
         category_id: form.category_id || null,
         cost: form.cost.trim() ? Number(form.cost.replace(',', '.')) : null,
         currency: form.currency,
         price_level: form.price_level,
         rating: form.rating,
-        review: form.review.trim() || null,
-        promo_note: form.promo_note.trim() || null,
+        review: keep(place.review, form.review.trim()) || null,
+        promo_note: keep(place.promo_note, form.promo_note.trim()) || null,
         promo_code: form.promo_code.trim() || null,
         promo_until: form.promo_until || null,
       })
