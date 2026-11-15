@@ -55,6 +55,9 @@ export function AiJobsProvider({ children }: { children: ReactNode }) {
       .from('ai_jobs')
       .select('id, kind, trip_id, input, status, result, error, progress, step, created_at, updated_at')
       .eq('user_id', user.id)
+      // Les traductions de contenu vivent a part (TranslationContext) : elles
+      // n'ont rien a faire dans le centre de taches
+      .neq('kind', 'translate')
       .or(`status.in.(pending,processing),updated_at.gt.${since}`)
       .order('created_at', { ascending: false })
       .limit(40)
@@ -75,7 +78,10 @@ export function AiJobsProvider({ children }: { children: ReactNode }) {
     void load()
     const channel = supabase
       .channel(`ai-jobs-${user.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'ai_jobs', filter: `user_id=eq.${user.id}` }, () => void load())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'ai_jobs', filter: `user_id=eq.${user.id}` }, (payload) => {
+        const kind = (payload.new as { kind?: string } | null)?.kind ?? (payload.old as { kind?: string } | null)?.kind
+        if (kind !== 'translate') void load()
+      })
       .subscribe()
     // Filet de securite si le temps reel ne passe pas
     const poll = window.setInterval(() => document.visibilityState === 'visible' && void load(), 8000)

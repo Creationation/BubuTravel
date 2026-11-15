@@ -39,8 +39,10 @@ import CostTab from '../components/hub/CostTab'
 import { supabase } from '../lib/supabase'
 import VaccinesTab, { useVaccineAutoQueue } from '../components/hub/VaccinesTab'
 import CountryToggle from '../components/hub/CountryToggle'
-import { countryCode } from '../lib/countryName'
-import { TripScopeProvider } from '../context/TripScope'
+import { sameCountryName, uniqueCountries } from '../lib/countryName'
+import { TripScopeProvider, buildScope, useScope } from '../context/TripScope'
+import { useTx } from '../context/TranslationContext'
+import { placeName } from '../lib/discover'
 
 const TABS: { id: HubTab; label: Key }[] = [
   { id: 'overview', label: 'hub.tab.overview' },
@@ -70,11 +72,7 @@ export default function TripView() {
   const tripPlaces = useMemo(() => allPlaces.filter((p) => p.trip_id === id), [allPlaces, id])
   const hubAll = useTripHub(id)
   // Pays regarde (voyage a plusieurs pays) : « les deux » ou un seul pays
-  const countryList = useMemo(() => {
-    const list: string[] = []
-    for (const s of hubAll.stops) if (s.country && !list.some((c) => countryCode(c) && countryCode(c) === countryCode(s.country)) && !list.includes(s.country)) list.push(s.country)
-    return list
-  }, [hubAll.stops])
+  const countryList = useMemo(() => uniqueCountries(hubAll.stops.map((s) => s.country)), [hubAll.stops])
   const [scopeRaw, setScopeRaw] = useState<string | null>(() => {
     try {
       return params.get('pays') ?? localStorage.getItem(`bubutravel:scope:${id}`)
@@ -82,7 +80,7 @@ export default function TripView() {
       return params.get('pays')
     }
   })
-  const scopeCountry = countryList.length > 1 && scopeRaw && countryList.includes(scopeRaw) ? scopeRaw : null
+  const scopeCountry = (countryList.length > 1 && scopeRaw && countryList.find((c) => sameCountryName(c, scopeRaw))) || null
   function chooseCountry(c: string | null) {
     setScopeRaw(c)
     try {
@@ -92,11 +90,15 @@ export default function TripView() {
       // stockage indisponible : le choix vaut pour cette visite
     }
   }
-  const scopeFilter = useMemo(
-    () => (scopeCountry ? hubAll.stops.filter((s) => countryCode(s.country) === countryCode(scopeCountry) || s.country === scopeCountry) : hubAll.stops),
-    [hubAll.stops, scopeCountry],
+  // Un seul pays affiche : etapes, choses a faire et documents de l'autre pays
+  // disparaissent de tous les onglets (les listes completes restent dans
+  // hub.allStops / hub.allTodos pour les positions et les verifications).
+  const scope = useMemo(() => buildScope(scopeCountry, hubAll.stops), [scopeCountry, hubAll.stops])
+  const hub = useMemo(
+    () => ({ ...hubAll, stops: scope.stops(hubAll.stops), todos: scope.todos(hubAll.todos), docs: scope.docs(hubAll.docs) }),
+    [hubAll, scope],
   )
-  const hub = useMemo(() => ({ ...hubAll, stops: scopeFilter }), [hubAll, scopeFilter])
+  const scopedPlaces = useMemo(() => scope.places(tripPlaces), [scope, tripPlaces])
   // Vaccins et ambassades : cherches tout seuls pour chaque pays du voyage
   useVaccineAutoQueue(trips.find((x) => x.id === id), hubAll)
   const [editing, setEditing] = useState(false)
@@ -187,7 +189,7 @@ export default function TripView() {
         trip={trip}
         hub={hub}
         cover={cover}
-        places={tripPlaces}
+        places={scopedPlaces}
         totalDays={totalDays}
         editing={editing}
         onAssistant={() => setAssistant(true)}
@@ -281,6 +283,8 @@ function Memories({ tripId, planning }: { tripId: string; planning: boolean }) {
   const navigate = useNavigate()
   const { user } = useAuth()
   const { trips, places, tracks } = usePlaces()
+  const scope = useScope()
+  const tx = useTx()
   const [photos, setPhotos] = useState<Record<string, string[]>>({})
   const [zoom, setZoom] = useState<{ urls: string[]; index: number } | null>(null)
   const [choices, setChoices] = useState<string[] | null>(null)
@@ -288,10 +292,10 @@ function Memories({ tripId, planning }: { tripId: string; planning: boolean }) {
 
   const steps = useMemo(
     () =>
-      places
-        .filter((p) => p.trip_id === tripId)
+      scope
+        .places(places.filter((p) => p.trip_id === tripId))
         .sort((a, b) => (a.visit_date ?? '').localeCompare(b.visit_date ?? '')),
-    [places, tripId],
+    [places, tripId, scope],
   )
   const tripTracks = useMemo(() => tracks.filter((x) => x.trip_id === tripId), [tracks, tripId])
   const km = totalDistanceKm(steps)
@@ -326,7 +330,7 @@ function Memories({ tripId, planning }: { tripId: string; planning: boolean }) {
       {steps.length > 0 && (
         <div className="h-[380px] overflow-hidden rounded-[24px] border border-line">
           <MapCanvas
-            points={steps.map((s) => ({ id: s.id, lat: s.lat, lng: s.lng, name: s.name, country: s.country }))}
+            points={steps.map((s) => ({ id: s.id, lat: s.lat, lng: s.lng, name: placeName(s), country: s.country }))}
             tracks={tripTracks.map((x) => ({ id: x.id, name: x.name, points: x.points }))}
             cluster={false}
             onSelect={(placeId) => navigate(`/carte?lieu=${placeId}`)}
@@ -386,14 +390,14 @@ function Memories({ tripId, planning }: { tripId: string; planning: boolean }) {
                 <Reveal as="li" key={step.id} delay={i * 50} className="relative">
                   <span className="absolute -left-[1.85rem] top-2 h-2.5 w-2.5 rounded-full bg-accent sm:-left-[2.35rem]" />
                   <p className="eyebrow num">{step.visit_date ? formatDate(step.visit_date) : t('trips.noStep')}</p>
-                  <h3 className="display-sm mt-2 text-2xl">{step.name}</h3>
+                  <h3 className="display-sm mt-2 text-2xl">{placeName(step)}</h3>
                   <p className="mt-1 text-[13px] text-text-muted">
                     {step.city ? `${step.city}, ` : ''}
                     {countryName(step.country)}
                   </p>
                   {step.notes && (
                     <p className="mt-3 max-w-2xl whitespace-pre-wrap text-[14px] leading-relaxed text-text-soft">
-                      {step.notes}
+                      {tx(step.notes)}
                     </p>
                   )}
                   {urls.length > 0 && (

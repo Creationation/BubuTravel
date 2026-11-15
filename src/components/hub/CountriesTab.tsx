@@ -9,7 +9,9 @@ import { useFeedback } from '../../context/FeedbackContext'
 import { useI18n } from '../../i18n/I18nContext'
 import type { Key } from '../../i18n/fr'
 import { CheckIcon, PlusIcon, SparkIcon, TodoKindIcon, TrashIcon, WalletIcon } from './icons'
-import { countryName } from '../../lib/countryName'
+import { countryName, sameCountryName, uniqueCountries } from '../../lib/countryName'
+import { useScope } from '../../context/TripScope'
+import { useTx } from '../../context/TranslationContext'
 
 const PASSPORT_KEY = 'bubutravel:passport'
 
@@ -21,6 +23,7 @@ const PASSPORT_KEY = 'bubutravel:passport'
 export default function CountriesTab({ trip, hub }: { trip: Trip; hub: TripHub }) {
   const { t } = useI18n()
   const [guides, setGuides] = useState<CountryGuideRow[]>([])
+  const scope = useScope()
   const [newCountry, setNewCountry] = useState('')
   const [error, setError] = useState<string | null>(null)
 
@@ -38,11 +41,9 @@ export default function CountriesTab({ trip, hub }: { trip: Trip; hub: TripHub }
 
   // Pays des etapes, dans l'ordre du voyage, puis ceux ajoutes a la main
   const countries = useMemo(() => {
-    const list: string[] = []
-    for (const s of hub.stops) if (s.country && !list.includes(s.country)) list.push(s.country)
-    for (const g of guides) if (!list.includes(g.country)) list.push(g.country)
-    return list
-  }, [hub.stops, guides])
+    // Un seul pays affiche : la fiche de l'autre pays n'apparait pas
+    return uniqueCountries([...hub.stops.map((s) => s.country), ...guides.filter((g) => scope.isIn(g.country)).map((g) => g.country)])
+  }, [hub.stops, guides, scope])
 
   return (
     <div className="space-y-8">
@@ -59,7 +60,7 @@ export default function CountriesTab({ trip, hub }: { trip: Trip; hub: TripHub }
           trip={trip}
           hub={hub}
           country={country}
-          row={guides.find((g) => g.country === country) ?? null}
+          row={guides.find((g) => sameCountryName(g.country, country)) ?? null}
           onSaved={(row) => setGuides((prev) => [...prev.filter((g) => g.country !== row.country), row])}
         />
       ))}
@@ -108,6 +109,7 @@ function CountryCard({
   onSaved: (row: CountryGuideRow) => void
 }) {
   const { t, lang, locale } = useI18n()
+  const tx = useTx()
   const online = useAnalyzerOnline()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -137,7 +139,7 @@ function CountryCard({
         start_date: trip.start_date,
         end_date: trip.end_date,
         stops: hub.stops
-          .filter((s) => s.country === country)
+          .filter((s) => sameCountryName(s.country, country))
           .map((s) => `${s.name} (${s.arrive_date ?? '?'} -> ${s.leave_date ?? '?'})`),
         today: todayIso(),
       })
@@ -158,7 +160,7 @@ function CountryCard({
             <span className="display-sm block truncate text-2xl">{countryName(country)}</span>
             {guide && (
               <span className="num block text-[12px] text-text-muted">
-                {guide.currency.code} · {guide.currency.rate_hint.split(/[.(;]/)[0].trim()}
+                {guide.currency.code} · {tx(guide.currency.rate_hint.split(/[.(;]/)[0].trim())}
               </span>
             )}
           </span>
@@ -218,6 +220,7 @@ function CountryCard({
 
 function GuideView({ guide }: { guide: CountryGuide }) {
   const { t } = useI18n()
+  const tx = useTx()
   const p = guide.payments
   return (
     <div className="space-y-6">
@@ -227,7 +230,7 @@ function GuideView({ guide }: { guide: CountryGuide }) {
           <WalletIcon size={13} />
           {t('country.payments')}
         </p>
-        <p className="mt-3 text-[15px] leading-relaxed">{p.summary}</p>
+        <p className="mt-3 text-[15px] leading-relaxed">{tx(p.summary)}</p>
         <dl className="mt-4 grid gap-4 sm:grid-cols-2">
           <Item label={t('country.currency')} value={`${guide.currency.name} (${guide.currency.code}) · ${guide.currency.rate_hint}`} />
           <Item label={t('country.cards')} value={p.cards} />
@@ -257,16 +260,18 @@ function GuideView({ guide }: { guide: CountryGuide }) {
 }
 
 function Item({ label, value }: { label: string; value: string }) {
+  const tx = useTx()
   if (!value) return null
   return (
     <div>
       <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">{label}</dt>
-      <dd className="mt-1 text-[14px] leading-relaxed text-text-soft">{value}</dd>
+      <dd className="mt-1 text-[14px] leading-relaxed text-text-soft">{tx(value)}</dd>
     </div>
   )
 }
 
 function Bullets({ title, items }: { title: string; items: string[] }) {
+  const tx = useTx()
   return (
     <div className="mt-4">
       <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">{title}</p>
@@ -274,7 +279,7 @@ function Bullets({ title, items }: { title: string; items: string[] }) {
         {items.map((item) => (
           <li key={item} className="flex gap-2">
             <span className="text-accent">•</span>
-            {item}
+            {tx(item)}
           </li>
         ))}
       </ul>
@@ -301,10 +306,11 @@ function Checklist({
   suggestions?: CountryGuide['checklist']
 }) {
   const { t } = useI18n()
+  const tx = useTx()
   const fb = useFeedback()
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const items = hub.todos.filter((x) => (x.country ?? null) === country)
+  const items = hub.todos.filter((x) => (country === null ? !x.country : sameCountryName(x.country, country)))
   const done = items.filter((x) => x.done).length
   const existing = new Set(items.map((x) => x.title.trim().toLowerCase()))
   const missing = suggestions.filter((s) => !existing.has(s.title.trim().toLowerCase()))
@@ -348,10 +354,10 @@ function Checklist({
                   {item.done && <CheckIcon size={13} />}
                 </button>
                 <span className={`min-w-0 flex-1 text-[14px] ${item.done ? 'text-text-muted line-through' : ''}`}>
-                  {item.title}
+                  {tx(item.title)}
                 </span>
                 <button
-                  onClick={() => void fb.confirmDelete({ title: t('fb.delTodoTitle'), subject: item.title, done: t('fb.todoDeleted'), run: () => hub.removeTodo(item.id) })}
+                  onClick={() => void fb.confirmDelete({ title: t('fb.delTodoTitle'), subject: tx(item.title), done: t('fb.todoDeleted'), run: () => hub.removeTodo(item.id) })}
                   className="btn btn-quiet btn-icon opacity-50 group-hover:opacity-100"
                   aria-label={t('common.remove')}
                 >
@@ -402,7 +408,7 @@ function Checklist({
                   <TodoKindIcon kind={s.kind} size={13} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  {s.title}
+                  {tx(s.title)}
                   <span className="text-text-muted"> · {t(`country.when.${s.when}` as Key)}</span>
                 </span>
                 <button

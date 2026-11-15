@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useAiJobs } from '../../context/AiJobsContext'
 import { usePlaces } from '../../context/PlacesContext'
-import { FAMILIES, emojiOf, familyOf, imageOf, placeName } from '../../lib/discover'
+import { FAMILIES, emojiOf, familyOf, imageOf, pickDetails, placeName } from '../../lib/discover'
 import type { Family } from '../../lib/discover'
 import { isStay, photoScore } from '../../lib/schedule'
 import { shortDate } from '../../lib/tripDates'
@@ -10,6 +10,7 @@ import { useI18n } from '../../i18n/I18nContext'
 import PlaceSheet from '../PlaceSheet'
 import AiGauge from '../AiGauge'
 import { useScope } from '../../context/TripScope'
+import { useTx } from '../../context/TranslationContext'
 
 /**
  * « A decouvrir » : TOUT ce qu'on a envie de faire pendant le voyage, range
@@ -19,6 +20,7 @@ import { useScope } from '../../context/TripScope'
  */
 export default function DiscoverSection({ trip }: { trip: Trip }) {
   const { t, locale, lang } = useI18n()
+  const tx = useTx()
   const { places } = usePlaces()
   const scope = useScope()
   const { queue, activeFor, jobs } = useAiJobs()
@@ -129,7 +131,7 @@ export default function DiscoverSection({ trip }: { trip: Trip }) {
                       )}
                     </div>
                     <p className="mt-2 line-clamp-2 text-[14px] font-bold leading-snug">{placeName(p)}</p>
-                    <p className="truncate text-[12px] text-text-muted">{p.details?.kind || p.city}</p>
+                    <p className="truncate text-[12px] text-text-muted">{tx(pickDetails(p.details)?.kind) || p.city}</p>
                   </button>
                 )
               })}

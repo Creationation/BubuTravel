@@ -14,6 +14,7 @@ import { errorMessage } from '../lib/errors'
 import { useI18n } from '../i18n/I18nContext'
 import { countryName } from '../lib/countryName'
 import { placeName } from '../lib/discover'
+import { useTx } from '../context/TranslationContext'
 
 /**
  * Vue publique en lecture seule. Aucun compte n'est requis : tout passe par
@@ -22,6 +23,7 @@ import { placeName } from '../lib/discover'
  */
 export default function SharePage() {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const { token = '' } = useParams()
   const [data, setData] = useState<SharedData | null>(null)
   const [urls, setUrls] = useState<Record<string, string>>({})
@@ -139,7 +141,7 @@ export default function SharePage() {
                       <TripCover coverUrl={trip.cover_url} className="h-full w-full" />
                     </div>
                     <div className="p-5">
-                      <h3 className="display-sm text-xl">{trip.title}</h3>
+                      <h3 className="display-sm text-xl">{tx(trip.title)}</h3>
                       <p className="mt-1.5 text-[13px] text-text-muted">
                         {formatRange(trip.start_date, trip.end_date, t, locale)}
                       </p>
@@ -176,7 +178,7 @@ export default function SharePage() {
                         </p>
                         {place.notes && (
                           <p className="mt-3 max-w-2xl whitespace-pre-wrap text-[14px] leading-relaxed text-text-soft">
-                            {place.notes}
+                            {tx(place.notes)}
                           </p>
                         )}
                         {gallery.length > 0 && (

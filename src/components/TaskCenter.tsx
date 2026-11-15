@@ -6,7 +6,9 @@ import type { AiJob } from '../context/AiJobsContext'
 import { useAuth } from '../context/AuthContext'
 import { useFeedback } from '../context/FeedbackContext'
 import { usePlaces } from '../context/PlacesContext'
+import { useTx } from '../context/TranslationContext'
 import { pickDetails, placeName } from '../lib/discover'
+import { countryName } from '../lib/countryName'
 import { supabase } from '../lib/supabase'
 import { useI18n } from '../i18n/I18nContext'
 import type { Key } from '../i18n/fr'
@@ -23,10 +25,12 @@ const COLS = 'id, kind, trip_id, input, status, result, error, progress, step, c
 export function useJobLabel() {
   const { t } = useI18n()
   const { places, trips } = usePlaces()
+  const tx = useTx()
   return (j: AiJob): string => {
     const place = places.find((p) => p.id === j.input?.place_id)
     const trip = trips.find((x) => x.id === j.trip_id)
-    const name = place?.name ?? (j.input?.stay as string) ?? (j.input?.day as string) ?? (j.input?.country as string) ?? trip?.title ?? ''
+    const country = j.input?.country as string | undefined
+    const name = (place ? placeName(place) : undefined) ?? (j.input?.stay as string) ?? (j.input?.day as string) ?? (country ? countryName(country) : undefined) ?? tx(trip?.title) ?? ''
     return t(`ai.kind.${j.kind}` as Key, { name })
   }
 }
@@ -60,6 +64,7 @@ export default function TaskCenter({ onClose }: { onClose: () => void }) {
   const fb = useFeedback()
   const label = useJobLabel()
   const go = useJobGo(onClose)
+  const tx = useTx()
   const [rows, setRows] = useState<AiJob[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
@@ -179,7 +184,7 @@ export default function TaskCenter({ onClose }: { onClose: () => void }) {
                       <button onClick={() => setSelId(j.id)} className="block w-full text-left">
                         <p className="truncate text-[14px] font-bold">{label(j)}</p>
                       </button>
-                      <p className="mt-0.5 line-clamp-2 text-[12px] text-text-muted">{j.error || t('tc.unknownError')}</p>
+                      <p className="mt-0.5 line-clamp-2 text-[12px] text-text-muted">{tx(j.error) || t('tc.unknownError')}</p>
                       <div className="mt-2 flex items-center gap-2">
                         {canRetry(j) && (
                           <button onClick={() => void again(j)} disabled={busy !== null} className="btn btn-accent btn-xs">
@@ -223,8 +228,9 @@ const SKIP = new Set(['ok', 'stop_id', 'place_id', 'images', 'sources', 'options
 /** Resultat d'une tache : ce que l'IA a trouve, ou la mention « supprime » si l'element n'existe plus. */
 function TaskDetail({ job, label, onRetry, busy, onOpen }: { job: AiJob; label: string; onRetry: () => void; busy: boolean; onOpen: () => void }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const { places } = usePlaces()
-  const res = (job.result ?? {}) as Record<string, unknown>
+  const res =(job.result ?? {}) as Record<string, unknown>
   const placeId = job.input?.place_id as string | undefined
   const place = placeId ? places.find((p) => p.id === placeId) : undefined
   const gone = Boolean(placeId && !place)
@@ -246,7 +252,7 @@ function TaskDetail({ job, label, onRetry, busy, onOpen }: { job: AiJob; label: 
 
       {job.status === 'error' && (
         <div className="space-y-2.5 rounded-2xl border border-[#b4533f]/40 bg-surface p-3.5">
-          <p className="text-[13px]">{job.error || t('tc.unknownError')}</p>
+          <p className="text-[13px]">{tx(job.error) || t('tc.unknownError')}</p>
           {canRetry(job) && (
             <button onClick={onRetry} disabled={busy} className="btn btn-accent btn-xs">
               ↻ {t('tc.retry')}
@@ -264,24 +270,24 @@ function TaskDetail({ job, label, onRetry, busy, onOpen }: { job: AiJob; label: 
           {img && <img src={img} alt="" className="h-40 w-full object-cover" />}
           <div className="space-y-1.5 p-3.5">
             <p className="text-[15px] font-extrabold">{placeName(place)}</p>
-            {d?.summary && <p className="text-[13.5px] leading-snug text-text-soft">{d.summary}</p>}
+            {d?.summary && <p className="text-[13.5px] leading-snug text-text-soft">{tx(d.summary)}</p>}
             {d?.address && <p className="text-[12.5px] text-text-muted">📍 {d.address}</p>}
             {(d?.hours || d?.price || d?.duration) && (
-              <p className="text-[12.5px] text-text-muted">{[d.hours && `🕘 ${d.hours}`, d.price && `💶 ${d.price}`, d.duration && `⏱️ ${d.duration}`].filter(Boolean).join(' · ')}</p>
+              <p className="text-[12.5px] text-text-muted">{[d.hours && `🕘 ${tx(d.hours)}`, d.price && `💶 ${tx(d.price)}`, d.duration && `⏱️ ${tx(d.duration)}`].filter(Boolean).join(' · ')}</p>
             )}
           </div>
         </div>
       )}
 
-      {summary && !place && <p className="text-[14px] leading-relaxed">{summary}</p>}
+      {summary && !place && <p className="text-[14px] leading-relaxed">{tx(summary)}</p>}
 
       {options.length > 0 && (
         <ul className="space-y-2">
           {options.map((o, i) => (
             <li key={i} className="rounded-2xl border border-line bg-surface px-3.5 py-3">
-              <p className="text-[14px] font-bold">{o.title}</p>
-              <p className="text-[12px] text-text-muted">{[o.area, o.price_text].filter(Boolean).join(' · ')}</p>
-              {(o.why || o.detail) && <p className="mt-1 text-[13px] leading-snug text-text-soft">{o.why || o.detail}</p>}
+              <p className="text-[14px] font-bold">{tx(o.title)}</p>
+              <p className="text-[12px] text-text-muted">{[tx(o.area), tx(o.price_text)].filter(Boolean).join(' · ')}</p>
+              {(o.why || o.detail) && <p className="mt-1 text-[13px] leading-snug text-text-soft">{tx(o.why || o.detail)}</p>}
             </li>
           ))}
         </ul>
@@ -291,7 +297,7 @@ function TaskDetail({ job, label, onRetry, busy, onOpen }: { job: AiJob; label: 
         <ul className="space-y-1 rounded-2xl bg-surface-2 px-4 py-3 text-[13px]">
           {facts.map(([k, v]) => (
             <li key={k} className="break-words">
-              <span className="text-text-muted">{k}</span> · <span className="font-semibold">{String(v)}</span>
+              <span className="text-text-muted">{k}</span> · <span className="font-semibold">{typeof v === 'string' ? tx(v) : String(v)}</span>
             </li>
           ))}
         </ul>
@@ -302,7 +308,7 @@ function TaskDetail({ job, label, onRetry, busy, onOpen }: { job: AiJob; label: 
           {links.slice(0, 4).map((l) => (
             <li key={l.url}>
               <a href={l.url} target="_blank" rel="noreferrer" className="break-words font-semibold text-accent">
-                🔗 {l.title || l.url}
+                🔗 {tx(l.title) || l.url}
               </a>
             </li>
           ))}

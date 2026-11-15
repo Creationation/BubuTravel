@@ -7,6 +7,8 @@ import type { TravelEvent } from '../lib/types'
 import type { Key } from '../i18n/fr'
 import { useT } from '../i18n/I18nContext'
 import { countryName, categoryLabel } from '../lib/countryName'
+import { placeName } from '../lib/discover'
+import { useTx } from '../context/TranslationContext'
 
 type Props = {
   event?: TravelEvent
@@ -28,6 +30,7 @@ const KINDS: Key[] = [
 
 export default function EventForm({ event, onDone, onCancel }: Props) {
   const t = useT()
+  const tx = useTx()
   const { places, trips, categories, addEvent, editEvent } = usePlaces()
 
   const [form, setForm] = useState({
@@ -221,7 +224,7 @@ export default function EventForm({ event, onDone, onCancel }: Props) {
             <option value="">{t('events.elsewhere')}</option>
             {places.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name}, {countryName(p.country)}
+                {placeName(p)}, {countryName(p.country)}
               </option>
             ))}
           </select>
@@ -246,7 +249,7 @@ export default function EventForm({ event, onDone, onCancel }: Props) {
             <option value="">{t('common.none')}</option>
             {trips.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.title}
+                {tx(t.title)}
               </option>
             ))}
           </select>

@@ -9,6 +9,8 @@ import type { Place, Trip, TripTodo } from '../../lib/types'
 import type { TripHub } from '../../lib/useTripHub'
 import { useI18n } from '../../i18n/I18nContext'
 import Portal from '../Portal'
+import { useTx } from '../../context/TranslationContext'
+import { placeName } from '../../lib/discover'
 
 const DURATIONS: { min: number; label: string }[] = [
   { min: 30, label: '30 min' },
@@ -105,7 +107,7 @@ export function ActivityDialog({ trip, hub, day, place, onClose }: { trip: Trip;
   async function unplace() {
     if (!place) return
     const before = { visit_date: place.visit_date, plan_time: place.plan_time }
-    const ok = await fb.confirm({ title: t('fb.unplaceTitle'), subject: place.name, message: t('fb.unplaceMsg'), confirmLabel: t('fb.unplaceBtn'), danger: false, icon: '↩︎' })
+    const ok = await fb.confirm({ title: t('fb.unplaceTitle'), subject: placeName(place), message: t('fb.unplaceMsg'), confirmLabel: t('fb.unplaceBtn'), danger: false, icon: '↩︎' })
     if (!ok) return
     setBusy(true)
     try {
@@ -121,7 +123,7 @@ export function ActivityDialog({ trip, hub, day, place, onClose }: { trip: Trip;
   async function del() {
     if (!place) return
     setBusy(true)
-    const done = await fb.confirmDelete({ title: t('fb.delActTitle'), subject: place.name, message: t('fb.delActMsg'), done: t('fb.actDeleted'), run: () => remove(place) })
+    const done = await fb.confirmDelete({ title: t('fb.delActTitle'), subject: placeName(place), message: t('fb.delActMsg'), done: t('fb.actDeleted'), run: () => remove(place) })
     if (done) onClose()
     else setBusy(false)
   }
@@ -189,6 +191,7 @@ export function ActivityDialog({ trip, hub, day, place, onClose }: { trip: Trip;
 /** Modifier une chose a faire depuis l'agenda : titre, jour, heure, notes, fait, supprimer. */
 export function TodoDialog({ todo, hub, onClose }: { todo: TripTodo; hub: TripHub; onClose: () => void }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const fb = useFeedback()
   const cur = hub.todos.find((x) => x.id === todo.id) ?? todo
   const [title, setTitle] = useState(cur.title)
@@ -200,7 +203,7 @@ export function TodoDialog({ todo, hub, onClose }: { todo: TripTodo; hub: TripHu
 
   async function delTodo() {
     setBusy(true)
-    const done = await fb.confirmDelete({ title: t('fb.delTodoTitle'), subject: cur.title, done: t('fb.todoDeleted'), run: () => hub.removeTodo(cur.id) })
+    const done = await fb.confirmDelete({ title: t('fb.delTodoTitle'), subject: tx(cur.title), done: t('fb.todoDeleted'), run: () => hub.removeTodo(cur.id) })
     if (done) onClose()
     else setBusy(false)
   }

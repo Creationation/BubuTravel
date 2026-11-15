@@ -5,6 +5,8 @@ import { errorMessage } from '../../lib/errors'
 import type { LinkIdea, Place } from '../../lib/types'
 import { useI18n } from '../../i18n/I18nContext'
 import { countryName } from '../../lib/countryName'
+import { placeName } from '../../lib/discover'
+import { useTx } from '../../context/TranslationContext'
 import PlaceSheet from '../PlaceSheet'
 import IdeaCard from './IdeaCard'
 import { ExternalIcon, TrashIcon } from './icons'
@@ -158,6 +160,7 @@ function HideButton({ idea }: { idea: LinkIdea }) {
 
 function PlacedIdea({ idea, place, onOpen }: { idea: LinkIdea; place?: Place; onOpen: () => void }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const [ask, setAsk] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const a = idea.analysis
@@ -189,9 +192,9 @@ function PlacedIdea({ idea, place, onOpen }: { idea: LinkIdea; place?: Place; on
           <span className="glyph h-[72px] w-[72px] shrink-0 rounded-xl text-2xl">📍</span>
         )}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-bold">{place?.name || a?.name || idea.title || idea.url}</span>
+          <span className="block truncate text-[15px] font-bold">{(place && placeName(place)) || tx(a?.name) || tx(idea.title) || idea.url}</span>
           {where && <span className="block truncate text-[13px] text-text-muted">{where}</span>}
-          {idea.note && <span className="block truncate text-[12px] text-text-soft">« {idea.note} »</span>}
+          {idea.note && <span className="block truncate text-[12px] text-text-soft">« {tx(idea.note)} »</span>}
           <span className="mt-1.5 flex flex-wrap gap-1">
             {place ? (
               <>

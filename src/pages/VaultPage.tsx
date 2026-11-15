@@ -32,7 +32,8 @@ import type { Companion } from '../lib/companions'
 import EditButton from '../components/EditButton'
 import { useAiJobs } from '../context/AiJobsContext'
 import { flagOf } from '../lib/countries'
-import { countryName } from '../lib/countryName'
+import { countryId, countryName, sameCountryName, uniqueCountries } from '../lib/countryName'
+import { useTx } from '../context/TranslationContext'
 
 /**
  * Numeros importants ranges par pays : le titre automatique se termine par
@@ -48,8 +49,8 @@ function groupContacts(list: VaultItem[], tripCountries: string[]) {
     const m = auto.test(item.title) ? item.title.match(/·\s*([^·]+)$/u) : null
     const country = m ? m[1].trim() : null
     const residence = item.holder === 'Pays de résidence'
-    if (country && !residence && tripCountries.length > 0 && !tripCountries.some((c) => c.toLowerCase() === country.toLowerCase())) continue
-    const key = country ? `${country}${residence ? ':res' : ''}` : '_other'
+    if (country && !residence && tripCountries.length > 0 && !tripCountries.some((c) => sameCountryName(c, country))) continue
+    const key = country ? `${countryId(country)}${residence ? ':res' : ''}` : '_other'
     const g = groups.get(key) ?? { key, country, residence, items: [] }
     g.items.push(item)
     groups.set(key, g)
@@ -57,7 +58,7 @@ function groupContacts(list: VaultItem[], tripCountries: string[]) {
   const rank = (g: { country: string | null; residence: boolean }) => {
     if (!g.country) return 1000
     if (g.residence) return 500
-    const i = tripCountries.findIndex((c) => c.toLowerCase() === g.country!.toLowerCase())
+    const i = tripCountries.findIndex((c) => sameCountryName(c, g.country))
     return i < 0 ? 400 : i
   }
   return [...groups.values()].sort((a, b) => rank(a) - rank(b))
@@ -96,6 +97,7 @@ export default function VaultPage() {
 
 function Vault({ onChangePin }: { onChangePin: () => void }) {
   const { t, locale, lang } = useI18n()
+  const tx = useTx()
   const { user } = useAuth()
   const { trips } = usePlaces()
   const [items, setItems] = useState<VaultItem[]>([])
@@ -144,7 +146,7 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
       .catch(() => undefined)
     void fetchStops(trip.id)
       .then((stops) => {
-        setTripCountries([...new Set(stops.map((x) => x.country).filter(Boolean) as string[])])
+        setTripCountries(uniqueCountries(stops.map((x) => x.country)))
         const list = stops
           .filter((st) => (st.hosts ?? []).length > 0)
           .map((st) => ({
@@ -199,7 +201,7 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
         <div className="nav-scroll -mx-5 mt-5 flex gap-2 overflow-x-auto px-5 sm:mx-0 sm:px-0">
           {trips.map((tr) => (
             <button key={tr.id} onClick={() => setSelTrip(tr.id)} className={`pill shrink-0 ${activeTrip?.id === tr.id ? 'pill-active' : ''}`}>
-              ✈️ {tr.title}
+              ✈️ {tx(tr.title)}
             </button>
           ))}
         </div>
@@ -213,7 +215,7 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
           if (!trip) return
           setSosMsg('…')
           const stops = await fetchStops(trip.id).catch(() => [])
-          const list = [...new Set(stops.map((s) => s.country).filter(Boolean) as string[])]
+          const list = uniqueCountries(stops.map((s) => s.country))
           for (const country of list) await queueAi('emergency', { country, lang }, trip.id).catch(() => undefined)
           setSosMsg(t('sos.started', { n: list.length }))
         }}
@@ -330,7 +332,7 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
                   >
                     <span className="text-xl">{d.kind === 'flight' ? '✈️' : d.kind === 'stay' ? '🏨' : d.kind === 'insurance' ? '🛟' : '🚆'}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[15px] font-semibold">{d.title}</span>
+                      <span className="block truncate text-[15px] font-semibold">{tx(d.title)}</span>
                       {d.reference && <span className="num block font-mono text-[12px] text-text-muted">{d.reference}</span>}
                     </span>
                     <span className="text-text-muted">›</span>
@@ -375,6 +377,7 @@ function VaultCard({
   onView: (index: number) => void
 }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const [show, setShow] = useState(false)
   const [copied, setCopied] = useState(false)
   const today = todayIso()
@@ -386,9 +389,9 @@ function VaultCard({
     <li className="rounded-[22px] border border-line bg-surface p-4 shadow-[var(--shadow-sm)]">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[16px] font-bold">{item.title}</p>
+          <p className="truncate text-[16px] font-bold">{tx(item.title)}</p>
           <p className="text-[13px] text-text-muted">
-            {[item.holder, !mine && t('vault.sharedBy', { name: ownerName || '…' })].filter(Boolean).join(' · ')}
+            {[tx(item.holder), !mine && t('vault.sharedBy', { name: ownerName || '…' })].filter(Boolean).join(' · ')}
             {item.shared && mine && ' · 👫'}
           </p>
         </div>
@@ -463,7 +466,7 @@ function VaultCard({
         </div>
       )}
 
-      {item.notes && <p className="mt-3 whitespace-pre-wrap text-[14px] text-text-soft">{item.notes}</p>}
+      {item.notes && <p className="mt-3 whitespace-pre-wrap text-[14px] text-text-soft">{tx(item.notes)}</p>}
     </li>
   )
 }

@@ -6,11 +6,13 @@ import { shortDate, todayIso } from '../lib/tripDates'
 import { useI18n } from '../i18n/I18nContext'
 import Lightbox from './Lightbox'
 import Portal from './Portal'
+import { useTx } from '../context/TranslationContext'
 
 /** Ouvre un billet en plein ecran (QR sur fond blanc, a glisser s'il y a plusieurs pages). */
 export function useTicketViewer() {
   const [viewer, setViewer] = useState<{ urls: string[]; index: number; title: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const tx = useTx()
   async function open(t: Ticket) {
     setBusy(true)
     try {
@@ -21,7 +23,7 @@ export function useTicketViewer() {
     }
   }
   const node = viewer ? (
-    <Lightbox urls={viewer.urls} index={viewer.index} onIndexChange={(i) => setViewer((v) => (v ? { ...v, index: i } : v))} onClose={() => setViewer(null)} caption={viewer.title} light />
+    <Lightbox urls={viewer.urls} index={viewer.index} onIndexChange={(i) => setViewer((v) => (v ? { ...v, index: i } : v))} onClose={() => setViewer(null)} caption={tx(viewer.title)} light />
   ) : null
   return { open, node, busy }
 }
@@ -32,6 +34,7 @@ export function useTicketViewer() {
  */
 export default function TicketsSheet({ onClose }: { onClose: () => void }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const [tickets, setTickets] = useState<Ticket[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const viewer = useTicketViewer()
@@ -79,7 +82,7 @@ export default function TicketsSheet({ onClose }: { onClose: () => void }) {
                 >
                   <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[var(--halo)] text-3xl">🎟️</span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[15.5px] font-extrabold leading-snug">{tk.title}</span>
+                    <span className="block text-[15.5px] font-extrabold leading-snug">{tx(tk.title)}</span>
                     <span className="num mt-0.5 block text-[12.5px] capitalize text-text-muted">{range}</span>
                   </span>
                   <span className="shrink-0 rounded-full bg-accent px-3 py-1.5 text-[12px] font-extrabold text-accent-ink">{viewer.busy ? '…' : t('tk.show')}</span>

@@ -16,6 +16,7 @@ import { useTheme } from '../context/ThemeContext'
 import { clusterIcon, draftIcon, haloIcon, placeIcon, wishIcon } from './mapIcon'
 import type { TrackPoint } from '../lib/types'
 import { countryName } from '../lib/countryName'
+import { useTx } from '../context/TranslationContext'
 
 type Point = {
   id: string
@@ -100,6 +101,7 @@ function MapCanvasInner({
   fitTo,
 }: Props) {
   const { theme } = useTheme()
+  const tx = useTx()
   // CARTO exige une cle API depuis l'automne 2026 (tuiles « API KEY
   // REQUIRED »). On prend les tuiles OpenStreetMap, sans cle ; le theme
   // sombre est obtenu par filtre CSS (voir .leaflet-tile-pane dans index.css).
@@ -299,7 +301,7 @@ function MapCanvasInner({
             eventHandlers={onTrackSelect ? { click: () => onTrackSelect(track.id) } : undefined}
           >
             <Tooltip sticky>
-              <span>{track.name}</span>
+              <span>{tx(track.name)}</span>
             </Tooltip>
           </Polyline>
         ) : null,

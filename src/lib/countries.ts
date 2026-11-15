@@ -1,4 +1,5 @@
 import { runAiJob } from './aiJobs'
+import { countryCode } from './countryName'
 import { supabase } from './supabase'
 import type { CountryGuide, CountryGuideRow, Json } from './types'
 
@@ -72,11 +73,16 @@ const FLAGS: Record<string, string> = {
   france: '🇫🇷',
 }
 
-export function flagOf(country: string): string {
+export function flagOf(country: string | null | undefined): string {
+  if (!country) return '🌏'
   const key = country
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
     .trim()
-  return FLAGS[key] ?? '🌏'
+  if (FLAGS[key]) return FLAGS[key]
+  // N'importe quel pays : drapeau construit a partir du code ISO
+  const code = countryCode(country)
+  if (!code) return '🌏'
+  return String.fromCodePoint(...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65))
 }

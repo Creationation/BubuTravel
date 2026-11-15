@@ -13,6 +13,7 @@ import type { Trip } from '../../lib/types'
 import type { TripHub } from '../../lib/useTripHub'
 import { useI18n } from '../../i18n/I18nContext'
 import AiGauge from '../AiGauge'
+import { useScope } from '../../context/TripScope'
 
 const MAX_PHOTOS = 20
 const BUCKET = 'assistant'
@@ -32,6 +33,11 @@ type Action = {
   notes: string
   stay_address?: string
   stay_url?: string
+  host_name?: string
+  host_phone?: string
+  host_email?: string
+  booking_ref?: string
+  arrival?: string
   leave_date?: string
 }
 
@@ -66,23 +72,32 @@ export default function AssistantChat({ trip, hub }: { trip: Trip; hub: TripHub 
   const [files, setFiles] = useState<{ file: File; preview: string }[]>([])
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const scope = useScope()
   const bottom = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const planningPrompts = useMemo(() => {
     if (!trip.start_date || !trip.end_date || trip.end_date < trip.start_date) return []
     const gaps: { date: string; activity: boolean; stay: boolean; city: boolean }[] = []
     for (let date = trip.start_date; date <= trip.end_date; date = addDaysIso(date, 1)) {
+      // Un seul pays affiche : seulement ses jours (pas de faux trous chez l'autre)
+      if (scope.days && !scope.onDay(date)) continue
       const stop = stopOnDay(date, hub.stops)
-      const activities = places.some((p) => p.trip_id === trip.id && p.visit_date === date && p.status === 'wishlist' && !isStay(p))
+      const activities = scope.places(places).some((p) => p.trip_id === trip.id && p.visit_date === date && p.status === 'wishlist' && !isStay(p))
       const needsStay = hub.stops.some((s) => s.arrive_date && s.arrive_date <= date && (s.leave_date ? date < s.leave_date : date === s.arrive_date) && !s.stay_name && !s.stay_address)
       if (!stop || !activities || needsStay) gaps.push({ date, activity: !activities, stay: needsStay, city: !stop })
     }
     return gaps.slice(0, 6)
-  }, [trip.id, trip.start_date, trip.end_date, hub.stops, places])
+  }, [trip.id, trip.start_date, trip.end_date, hub.stops, places, scope])
 
   function askAboutGap(gap: { date: string; activity: boolean; stay: boolean; city: boolean }) {
-    const needs = [gap.city && 'propose une ville/étape qui s’insère dans l’itinéraire', gap.stay && 'cherche des hébergements réellement ouverts et disponibles à vérifier (ne réserve rien)', gap.activity && 'propose des activités adaptées à nos envies, y compris des idées nouvelles'].filter(Boolean).join(' ; ')
-    setText(`Aide-nous à compléter le ${shortDate(gap.date, locale, true)} : ${needs}. Vérifie les jours fériés locaux, les jours et horaires d’ouverture, les fermetures saisonnières et les périodes de forte/faible affluence autour de cette date. Cite tes sources et propose des boutons pour ajouter les choix retenus.`)
+    const day = shortDate(gap.date, locale, true)
+    if (lang === 'en') {
+      const needs = [gap.city && 'suggest a city/stop that fits the itinerary', gap.stay && 'look for stays that are really open and available, to be checked (do not book anything)', gap.activity && 'suggest activities that match our wishes, including new ideas'].filter(Boolean).join('; ')
+      setText(`Help us complete ${day}: ${needs}. Check local public holidays, opening days and hours, seasonal closures and busy/quiet periods around that date. Cite your sources and offer buttons to add the chosen options.`)
+    } else {
+      const needs = [gap.city && 'propose une ville/étape qui s’insère dans l’itinéraire', gap.stay && 'cherche des hébergements réellement ouverts et disponibles à vérifier (ne réserve rien)', gap.activity && 'propose des activités adaptées à nos envies, y compris des idées nouvelles'].filter(Boolean).join(' ; ')
+      setText(`Aide-nous à compléter le ${day} : ${needs}. Vérifie les jours fériés locaux, les jours et horaires d’ouverture, les fermetures saisonnières et les périodes de forte/faible affluence autour de cette date. Cite tes sources et propose des boutons pour ajouter les choix retenus.`)
+    }
     document.querySelector<HTMLTextAreaElement>('textarea[placeholder]')?.focus()
   }
 
@@ -173,27 +188,48 @@ export default function AssistantChat({ trip, hub }: { trip: Trip; hub: TripHub 
       } else if (a.type === 'add_todo') {
         await hub.addTodo({ title: a.name || a.label, notes: a.notes || null, kind: 'todo', due_at: a.date ? `${a.date}T09:00` : null })
       } else if (a.type === 'add_stay') {
-        const stop = hub.stops.find((s) => a.date && s.arrive_date && s.leave_date && s.arrive_date <= a.date && a.date < s.leave_date)
-          ?? hub.stops.find((s) => s.name.toLocaleLowerCase() === a.city.toLocaleLowerCase())
+        const stop = hub.allStops.find((s) => a.date && s.arrive_date && s.leave_date && s.arrive_date <= a.date && a.date < s.leave_date)
+          ?? hub.allStops.find((s) => s.name.toLocaleLowerCase() === (a.city ?? '').toLocaleLowerCase())
         if (!stop) throw new Error(lang === 'fr' ? 'Aucune étape correspondante. Demande d’abord à l’assistant de proposer une étape.' : 'No matching stop. Ask the assistant to suggest a stop first.')
+        // L'hote lu sur les captures : on complete la fiche existante (meme
+        // hebergement) ou on en ajoute une, sans jamais ecraser ce qui est rempli
+        const stayName = (a.name || '').slice(0, 120)
+        const hosts = [...(stop.hosts ?? [])]
+        const hostInfo = { name: a.host_name?.trim() ?? '', phone: a.host_phone?.trim() ?? '', email: a.host_email?.trim() ?? '', note: a.arrival?.trim() ?? '' }
+        if (hostInfo.name || hostInfo.phone || hostInfo.email || hostInfo.note) {
+          const k = hosts.findIndex((h) => h.stay.trim().toLowerCase() === stayName.trim().toLowerCase())
+          const cur = k >= 0 ? hosts[k] : { stay: stayName, name: '', phone: '', email: '', note: '' }
+          const next = {
+            ...cur,
+            name: cur.name || hostInfo.name,
+            phone: cur.phone || hostInfo.phone,
+            email: cur.email || hostInfo.email,
+            note: cur.note && hostInfo.note && !cur.note.includes(hostInfo.note) ? `${cur.note}\n${hostInfo.note}` : cur.note || hostInfo.note,
+          }
+          if (k >= 0) hosts[k] = next
+          else hosts.push(next)
+        }
         await hub.editStop(stop.id, {
-          stay_name: a.name.slice(0, 120),
-          stay_address: a.stay_address || null,
-          stay_url: a.stay_url || null,
+          // Le bouton choisit cet hebergement pour l'etape : ce qu'il apporte remplace
+          stay_name: stayName || stop.stay_name,
+          stay_address: a.stay_address || stop.stay_address || null,
+          stay_url: a.stay_url || stop.stay_url || null,
+          stay_ref: a.booking_ref || stop.stay_ref || null,
+          hosts,
           notes: [stop.notes, a.notes].filter(Boolean).join('\n\n').slice(0, 3000) || null,
         })
       } else if (a.type === 'add_stop') {
         const leave = a.leave_date || ''
         if (!a.date || !leave || leave <= a.date) throw new Error(lang === 'fr' ? 'Les dates de cette étape sont invalides.' : 'The stop dates are invalid.')
         if ((trip.start_date && a.date < trip.start_date) || (trip.end_date && leave > trip.end_date)) throw new Error(lang === 'fr' ? 'Cette étape sort des dates du voyage.' : 'This stop falls outside the trip dates.')
-        const overlaps = hub.stops.some((s) => s.arrive_date && s.leave_date && a.date < s.leave_date && s.arrive_date < leave)
+        const overlaps = hub.allStops.some((s) => s.arrive_date && s.leave_date && a.date < s.leave_date && s.arrive_date < leave)
         if (overlaps) throw new Error(lang === 'fr' ? 'Ces dates chevauchent une autre étape. Demande une proposition qui respecte les dates déjà prévues.' : 'These dates overlap another stop. Ask for dates that fit the current itinerary.')
         let { lat, lng } = a
         if (lat == null || lng == null) {
           const hit = (await searchPlaces(`${a.city || a.name} ${a.country}`).catch(() => []))[0]
           ;[lat, lng] = hit ? [hit.lat, hit.lng] : [null, null]
         }
-        const orderedStops = [...hub.stops].sort((x, y) => x.position - y.position)
+        const orderedStops = [...hub.allStops].sort((x, y) => x.position - y.position)
         const position = Math.max(0, orderedStops.findIndex((s) => s.arrive_date && s.arrive_date > a.date) < 0
           ? orderedStops.length
           : orderedStops.findIndex((s) => s.arrive_date && s.arrive_date > a.date))

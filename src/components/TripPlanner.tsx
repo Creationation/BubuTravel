@@ -6,6 +6,7 @@ import { formatDate, plural, totalDistanceKm } from '../lib/stats'
 import type { Place, Trip } from '../lib/types'
 import { useT } from '../i18n/I18nContext'
 import { countryName, categoryLabel } from '../lib/countryName'
+import { placeName } from '../lib/discover'
 
 /**
  * Preparation d'un voyage : etapes ordonnees a la main, dates visees et
@@ -167,7 +168,7 @@ function StepRow({
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
           {color && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />}
-          <span className="display-sm truncate text-lg">{step.name}</span>
+          <span className="display-sm truncate text-lg">{placeName(step)}</span>
           {step.status === 'wishlist' && (
             <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[10px] text-text-muted">{t('unit.wish')}</span>
           )}

@@ -17,6 +17,8 @@ import { shortDate } from '../lib/tripDates'
 import type { Place, TripStop } from '../lib/types'
 import { useI18n } from '../i18n/I18nContext'
 import { useAiJobs } from '../context/AiJobsContext'
+import { useTx } from '../context/TranslationContext'
+import { placeName } from '../lib/discover'
 
 const DURATIONS = [30, 60, 90, 120, 180, 240, 480]
 
@@ -28,6 +30,7 @@ const DURATIONS = [30, 60, 90, 120, 180, 240, 480]
  */
 export default function PlanBox({ place }: { place: Place }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const { places, edit, remove } = usePlaces()
   const fb = useFeedback()
   const [stops, setStops] = useState<TripStop[]>([])
@@ -109,7 +112,7 @@ export default function PlanBox({ place }: { place: Place }) {
       <p className="mt-1 text-[15px] font-extrabold capitalize">
         {shortDate(aiSlot.date, locale, true)} · {aiSlot.time} · {fmtMinutes(aiSlot.minutes)}
       </p>
-      <p className="mt-1 text-[13px] leading-snug text-text-soft">{aiSlot.reason}</p>
+      <p className="mt-1 text-[13px] leading-snug text-text-soft">{tx(aiSlot.reason)}</p>
       <div className="mt-3 flex gap-2">
         <button onClick={() => void applyAiSlot()} disabled={busy} className="btn btn-accent btn-xs flex-1">
           {t('plan.aiUse')}
@@ -127,7 +130,7 @@ export default function PlanBox({ place }: { place: Place }) {
 
   async function unplan() {
     const before = { visit_date: place.visit_date, plan_time: place.plan_time, plan_minutes: place.plan_minutes }
-    const ok = await fb.confirm({ title: t('fb.unplaceTitle'), subject: place.name, message: t('fb.unplaceMsg'), confirmLabel: t('fb.unplaceBtn'), danger: false, icon: '↩︎' })
+    const ok = await fb.confirm({ title: t('fb.unplaceTitle'), subject: placeName(place), message: t('fb.unplaceMsg'), confirmLabel: t('fb.unplaceBtn'), danger: false, icon: '↩︎' })
     if (!ok) return
     await edit(place.id, { visit_date: null, plan_time: null, plan_minutes: null })
     setDay('')
@@ -136,7 +139,7 @@ export default function PlanBox({ place }: { place: Place }) {
   }
 
   async function del() {
-    await fb.confirmDelete({ title: t('fb.delActTitle'), subject: place.name, message: t('fb.delActMsg'), done: t('fb.actDeleted'), run: () => remove(place) })
+    await fb.confirmDelete({ title: t('fb.delActTitle'), subject: placeName(place), message: t('fb.delActMsg'), done: t('fb.actDeleted'), run: () => remove(place) })
   }
 
   // Deja prevu : resume en une ligne
@@ -266,7 +269,7 @@ export default function PlanBox({ place }: { place: Place }) {
                   ? t('plan.c.elsewhere', { there: c.there, city: c.city ?? '' })
                   : t('plan.c.elsewhereNone', { city: c.city ?? '' })
                 : c.kind === 'overlap'
-                  ? t('plan.c.overlap', { name: c.with.name, time: c.with.plan_time ?? '' })
+                  ? t('plan.c.overlap', { name: placeName(c.with), time: c.with.plan_time ?? '' })
                   : t('plan.c.full', { h: fmtMinutes(c.minutes) })}
             </p>
           ))}

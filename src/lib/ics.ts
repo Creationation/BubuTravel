@@ -1,4 +1,5 @@
 import type { Trip, TripStop, TripTodo, TransportMode } from './types'
+import { countryName } from './countryName'
 
 /**
  * Export calendrier (.ics) d'un voyage : etapes, transports et a faire, avec
@@ -132,7 +133,7 @@ export function buildTripIcs(
         `DTSTAMP:${now}`,
         `DTSTART;VALUE=DATE:${icsDate(stop.arrive_date)}`,
         `DTEND;VALUE=DATE:${icsDate(end)}`,
-        `SUMMARY:${escapeText(stop.country ? `${stop.name} (${stop.country})` : stop.name)}`,
+        `SUMMARY:${escapeText(stop.country ? `${stop.name} (${countryName(stop.country)})` : stop.name)}`,
         ...(desc ? [`DESCRIPTION:${escapeText(desc)}`] : []),
         ...(stop.stay_address ? [`LOCATION:${escapeText(stop.stay_address)}`] : []),
         'TRANSP:TRANSPARENT',

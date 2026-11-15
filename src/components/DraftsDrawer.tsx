@@ -9,6 +9,7 @@ import { useI18n } from '../i18n/I18nContext'
 import type { Key } from '../i18n/fr'
 import { BellIcon, FileIcon } from './hub/icons'
 import Portal from './Portal'
+import { useTx } from '../context/TranslationContext'
 
 /**
  * Le tiroir des brouillons : tout ce qui a ete commence et pas termine.
@@ -17,6 +18,7 @@ import Portal from './Portal'
  */
 export default function DraftsButton() {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const navigate = useNavigate()
   const { trips } = usePlaces()
   const [drafts, setDrafts] = useState<DraftRow[]>([])
@@ -117,8 +119,8 @@ export default function DraftsButton() {
                         })}
                       </span>
                     </div>
-                    {trip && <p className="mt-3 text-[13px] font-semibold">{trip.title}</p>}
-                    {preview && <p className="mt-1 line-clamp-3 text-[13px] text-text-soft">{preview}</p>}
+                    {trip && <p className="mt-3 text-[13px] font-semibold">{tx(trip.title)}</p>}
+                    {preview && <p className="mt-1 line-clamp-3 text-[13px] text-text-soft">{tx(preview)}</p>}
                     <div className="mt-4 flex flex-wrap items-center gap-1.5">
                       <button
                         onClick={() => {

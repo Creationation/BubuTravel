@@ -3,7 +3,10 @@ import { usePlaces } from '../context/PlacesContext'
 import { plural } from '../lib/stats'
 import { useT } from '../i18n/I18nContext'
 import type { Place } from '../lib/types'
-import { categoryLabel } from '../lib/countryName'
+import { categoryLabel, countryName, sameCountryName } from '../lib/countryName'
+import { flagOf } from '../lib/countries'
+import { placeName } from '../lib/discover'
+import { useTx } from '../context/TranslationContext'
 
 export type MapFilter = {
   query: string
@@ -26,11 +29,11 @@ export function applyFilter(places: Place[], f: MapFilter): Place[] {
   return places.filter((p) => {
     if (f.status === 'visited' && p.status === 'wishlist') return false
     if (f.status === 'wishlist' && p.status !== 'wishlist') return false
-    if (f.country && p.country !== f.country) return false
+    if (f.country && !sameCountryName(p.country, f.country)) return false
     if (f.categoryId && p.category_id !== f.categoryId) return false
     if (f.tripId && p.trip_id !== f.tripId) return false
     if (q) {
-      const haystack = `${p.name} ${p.city ?? ''} ${p.country} ${p.notes ?? ''}`.toLowerCase()
+      const haystack = `${p.name} ${placeName(p)} ${p.city ?? ''} ${p.country} ${countryName(p.country)} ${p.notes ?? ''}`.toLowerCase()
       if (!haystack.includes(q)) return false
     }
     return true
@@ -65,6 +68,7 @@ export default function MapFilters({
 }) {
   const { countries, categories, trips } = usePlaces()
   const t = useT()
+  const tx = useTx()
   const [open, setOpen] = useState(false)
   const active = isFilterActive(value)
 
@@ -131,7 +135,7 @@ export default function MapFilters({
               <option value="">{t('map.allCountries')}</option>
               {countries.map((c) => (
                 <option key={c} value={c}>
-                  {c}
+                  {flagOf(c)} {countryName(c)}
                 </option>
               ))}
             </select>
@@ -166,7 +170,7 @@ export default function MapFilters({
                 <option value="">{t('common.all')}</option>
                 {trips.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.title}
+                    {tx(t.title)}
                   </option>
                 ))}
               </select>

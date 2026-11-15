@@ -9,6 +9,7 @@ import { RouteIcon } from './hub/icons'
 import Countdown from './Countdown'
 import { autoCover } from '../lib/discover'
 import QuickBar from './QuickBar'
+import { useTx } from '../context/TranslationContext'
 
 /**
  * En haut de l'accueil : le voyage du moment, en un tap. C'est le chemin le
@@ -16,6 +17,7 @@ import QuickBar from './QuickBar'
  */
 export default function CurrentTripCard() {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const { trips, loading } = usePlaces()
   const trip = pickCurrentTrip(trips)
   const own = useCoverUrl(trip?.cover_url ?? null)
@@ -65,7 +67,7 @@ export default function CurrentTripCard() {
       )}
       <div className={cover ? 'text-[#fbf3e8]' : ''}>
         <p className="eyebrow eyebrow-dot">{t('home.currentTrip')}</p>
-        <h2 className="display mt-4 text-[clamp(2.2rem,6vw,3.6rem)]">{trip.title}</h2>
+        <h2 className="display mt-4 text-[clamp(2.2rem,6vw,3.6rem)]">{tx(trip.title)}</h2>
         <p className="num mt-2 text-[14px] opacity-80">{formatRange(trip.start_date, trip.end_date, t, locale)}</p>
         <div className="mt-6 flex flex-wrap items-center gap-3">
           {cd.kind === 'before' ? (

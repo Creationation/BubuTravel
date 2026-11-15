@@ -1,6 +1,7 @@
 import type { Place } from './types'
 import type { Key } from '../i18n/fr'
 import { currentLocale, fmtNum } from '../i18n/current'
+import { countryId } from './countryName'
 
 type Translate = (key: Key, params?: Record<string, string | number>) => string
 
@@ -46,9 +47,9 @@ export type Stats = {
 }
 
 export function buildStats(places: Place[], photoCount: number): Stats {
-  const countries = new Set(places.map((p) => p.country).filter(Boolean))
+  const countries = new Set(places.map((p) => countryId(p.country)).filter(Boolean))
   const cities = new Set(
-    places.map((p) => `${(p.city || p.name).toLowerCase()}|${p.country.toLowerCase()}`),
+    places.map((p) => `${(p.city || p.name).toLowerCase()}|${countryId(p.country)}`),
   )
   const years = places
     .filter((p) => p.visit_date)

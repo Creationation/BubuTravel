@@ -1345,7 +1345,7 @@ def claim_ai_job() -> dict | None:
     if (claude_paused and CODEX_CALL_LOCK.locked()) or (CLAUDE_CALL_LOCK.locked() and CODEX_CALL_LOCK.locked()):
         return None
     immediate = (
-        sb("GET", "ai_jobs", params={"status": "eq.pending", "kind": "in.(chat,schedule_place,day_plan,itinerary,country_guide,receipt_scan,vaccines,emergency,gap_search,place_info,arrange_trip,stop_places)", "order": "created_at.asc", "limit": "1", "select": "*"})
+        sb("GET", "ai_jobs", params={"status": "eq.pending", "kind": "in.(translate,stay_scan,chat,schedule_place,day_plan,itinerary,country_guide,receipt_scan,vaccines,emergency,gap_search,place_info,arrange_trip,stop_places)", "order": "created_at.asc", "limit": "1", "select": "*"})
         or sb("GET", "ai_jobs", params={"status": "eq.pending", "input->>preview": "eq.true", "order": "created_at.asc", "limit": "1", "select": "*"})
     )
     rows = immediate if claude_paused else (
@@ -1389,14 +1389,25 @@ def process_ai_job(job: dict) -> None:
     req = job.get("input") or {}
     CURRENT.job_id, CURRENT.kind, CURRENT.pct, CURRENT.at, CURRENT.step = job["id"], job["kind"], 0, 0, None
     CURRENT.provider = user_provider(job["user_id"])
-    CURRENT.model = FAST_MODEL if job["kind"] in ("place_info", "host_search") else None
-    CURRENT.max_turns = 16 if job["kind"] in ("place_info", "host_search") else None
+    CURRENT.model = FAST_MODEL if job["kind"] in ("place_info", "host_search", "translate") else None
+    CURRENT.max_turns = 4 if job["kind"] == "translate" else 16 if job["kind"] in ("place_info", "host_search", "stay_scan") else None
     CURRENT.codex_allowed = job["kind"] in (
         "place_info", "schedule_place", "arrange_trip", "day_plan", "chat",
         "stop_places", "country_guide", "itinerary", "receipt_scan", "vaccines", "emergency", "gap_search", "host_search",
+        "translate", "stay_scan",
     ) or bool(req.get("preview"))
     tmp = Path(tempfile.mkdtemp(prefix="bubu-ai-"))
     try:
+        if job["kind"] == "translate":
+            data = job_translate(req, tmp)
+            update_ai_job(job["id"], status="ready", result=data, error=None)
+            log(f"  traduction ({req.get('lang')}) : {len(data['items'])} texte(s)")
+            return
+        if job["kind"] == "stay_scan":
+            data = job_stay_scan(job, req, tmp)
+            update_ai_job(job["id"], status="ready", result=data, error=None)
+            log(f"  captures d'hebergement lues : {data.get('stay') or '?'}, applique {data.get('applied')}")
+            return
         if job["kind"] == "place_info":
             place = (sb("GET", "places", params={"id": f"eq.{req.get('place_id')}", "select": "*"}) or [None])[0]
             if not place:
@@ -1771,6 +1782,11 @@ class ChatAction(BaseModel):
     notes: str
     stay_address: str = Field(description="Pour add_stay : adresse de l'hebergement, sinon chaine vide")
     stay_url: str = Field(description="Pour add_stay : URL source de l'hebergement, sinon chaine vide")
+    host_name: str = Field(default="", description="Pour add_stay : nom de l'hote ou de la reception lu sur les photos, sinon chaine vide")
+    host_phone: str = Field(default="", description="Pour add_stay : telephone de l'hote / de l'etablissement, sinon chaine vide")
+    host_email: str = Field(default="", description="Pour add_stay : email de contact, sinon chaine vide")
+    booking_ref: str = Field(default="", description="Pour add_stay : numero de reservation, sinon chaine vide")
+    arrival: str = Field(default="", description="Pour add_stay : heures d'arrivee/depart et consignes (code, boite a cles, wifi), tres court, sinon chaine vide")
     leave_date: str = Field(description="Pour add_stop : date de depart AAAA-MM-JJ, sinon chaine vide")
 
 
@@ -1847,6 +1863,10 @@ souhaitee au parcours avec des dates qui ne chevauchent aucune etape existante ;
 et de depart. N'ajoute une ville que si les dates restent dans le voyage et sont coherentes avec les etapes.
 Pour add_stay, donne son adresse et URL,
 mais ne reserve et ne paie jamais : les dates, prix et disponibilites doivent etre verifies par le voyageur.
+Si les photos montrent une reservation d'hebergement ou des messages d'un hote (Airbnb, Booking, hotel...),
+propose TOUJOURS une action add_stay qui recopie exactement ce qui est lisible : name (nom de l'hebergement),
+date (jour d'arrivee), city, stay_address, stay_url, host_name, host_phone, host_email, booking_ref et arrival
+(heures d'arrivee/depart, code, boite a cles, wifi). N'invente rien : champ vide si ce n'est pas ecrit.
 {lang}
 
 {snapshot}
@@ -2059,6 +2079,104 @@ def guess_lang(text: str) -> str:
     return "en" if en > fr else "fr"
 
 
+# --------------------------------------------------------------------------
+# Traduction du contenu a l'affichage (demande « translate ») : l'app envoie
+# par lots les textes qu'un voyageur voit dans l'autre langue (notes, titres,
+# fiches IA...). Haiku traduit, un cache sur le VPS evite de retraduire.
+# --------------------------------------------------------------------------
+
+class TxItem(BaseModel):
+    h: str
+    text: str = Field(description="Le texte dans la langue cible")
+
+
+class TxBatch(BaseModel):
+    items: list[TxItem]
+
+
+TX_CACHE_PATH = Path(__file__).with_name("translations_cache.json")
+TX_CACHE_LOCK = threading.Lock()
+TX_CACHE: dict[str, str] | None = None
+
+
+def tx_cache() -> dict[str, str]:
+    global TX_CACHE
+    if TX_CACHE is None:
+        try:
+            TX_CACHE = json.loads(TX_CACHE_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            TX_CACHE = {}
+    return TX_CACHE
+
+
+def tx_cache_save() -> None:
+    try:
+        cache = tx_cache()
+        if len(cache) > 50000:
+            for k in list(cache)[: len(cache) - 50000]:
+                cache.pop(k, None)
+        tmp = TX_CACHE_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(TX_CACHE_PATH)
+    except Exception as err:
+        log(f"  avertissement : cache de traduction non enregistre ({str(err)[:100]})")
+
+
+TX_BRIEF = """Tu traduis le contenu d'une application de carnet de voyage partagée par deux voyageurs,
+l'un lit en français, l'autre en anglais. Traduis CHAQUE texte ci-dessous en {target}.
+Règles :
+- Si un texte est déjà en {target}, rends-le exactement tel quel.
+- Garde tels quels les noms propres (villes, hôtels, temples, restaurants, rues, plats, personnes),
+  les emojis, les chiffres, les prix, les heures, les codes, les liens, les retours à la ligne et la ponctuation de liste.
+- Traduction naturelle et courte, même ton, rien d'ajouté ni d'enlevé, aucune explication.
+- Rends chaque texte avec le MÊME identifiant h, sans en oublier.
+
+{items}
+"""
+
+
+def job_translate(req: dict, tmp: Path) -> dict:
+    lang = "en" if req.get("lang") == "en" else "fr"
+    items = [x for x in (req.get("items") or []) if isinstance(x, dict) and x.get("h") and isinstance(x.get("text"), str)][:60]
+    out: dict[str, str] = {}
+    todo = []
+    with TX_CACHE_LOCK:
+        cache = tx_cache()
+        for x in items:
+            hit = cache.get(f"{lang}:{x['text']}")
+            if hit is not None:
+                out[x["h"]] = hit
+            else:
+                todo.append({"h": x["h"], "text": x["text"][:6000]})
+    for i in range(0, len(todo), 30):
+        chunk = todo[i : i + 30]
+        prompt = TX_BRIEF.format(
+            target="anglais" if lang == "en" else "français",
+            items=json.dumps(chunk, ensure_ascii=False, indent=0),
+        )
+        data = claude_json(prompt, TxBatch, cwd=tmp, tools=["Read"], timeout=600, span=(10, 95))
+        by_h = {x["h"]: x["text"] for x in data.get("items") or [] if x.get("h")}
+        with TX_CACHE_LOCK:
+            cache = tx_cache()
+            for x in chunk:
+                text = (by_h.get(x["h"]) or "").strip()
+                if not text:
+                    continue
+                out[x["h"]] = text
+                cache[f"{lang}:{x['text']}"] = text
+            tx_cache_save()
+    return {"items": [{"h": h, "text": t} for h, t in out.items()]}
+
+
+def cleanup_translate_jobs() -> None:
+    """Les lots de traduction servent quelques jours (l'app garde son cache) : on les retire ensuite."""
+    try:
+        old = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
+        sb("DELETE", "ai_jobs", params={"kind": "eq.translate", "created_at": f"lt.{old}"}, prefer="return=minimal")
+    except Exception as err:
+        log(f"  avertissement : nettoyage des traductions ({str(err)[:100]})")
+
+
 def backfill_translations(limit: int = 8) -> int:
     """Traduit un lot de fiches qui n'ont pas encore leur version dans l'autre langue."""
     CURRENT.provider = "auto"
@@ -2129,6 +2247,9 @@ def ai_worker(n: int) -> None:
             if n == 1 and time.time() - getattr(ai_worker, "last_tr", 0) > 90:
                 ai_worker.last_tr = time.time()
                 backfill_translations()
+                if time.time() - getattr(ai_worker, "last_clean", 0) > 6 * 3600:
+                    ai_worker.last_clean = time.time()
+                    cleanup_translate_jobs()
         except Exception as err:
             log(f"Erreur (assistant {n}) : {str(err)[:200]}")
         time.sleep(AI_POLL_SECONDS + 0.3 * n)
@@ -2304,6 +2425,113 @@ def job_host_search(job: dict, req: dict, tmp: Path) -> dict:
                 fresh[j] = h
                 sb("PATCH", "trip_stops", params={"id": f"eq.{stop_id}"}, body={"hosts": fresh}, prefer="return=minimal")
     return {**data, "applied": applied, "stay": stay, "stop_id": stop_id}
+
+
+# --------------------------------------------------------------------------
+# Lecture des captures d'un hebergement (« Lire mes captures ») : captures
+# d'ecran ou PDF de la reservation, messages de l'hote. Les fichiers sont des
+# documents du voyage (bucket trip-docs). On en tire l'hote et l'hebergement,
+# et on remplit l'etape : seulement ce qui est vide, rien n'est ecrase.
+# --------------------------------------------------------------------------
+
+DOCS_BUCKET = "trip-docs"
+
+
+class StayScanResult(BaseModel):
+    found: bool = Field(description="true si les fichiers concernent bien un hébergement et qu'au moins une information a été lue")
+    stay_name: str = Field(description="Nom de l'hébergement (hôtel, annonce Airbnb...), vide si illisible")
+    host_name: str = Field(description="Prénom/nom de l'hôte ou de la réception, vide si absent")
+    phone: str = Field(description="Téléphone de l'hôte ou de l'établissement, format international si l'indicatif est connu, vide sinon")
+    email: str = Field(description="Email de contact, vide sinon")
+    address: str = Field(description="Adresse complète de l'hébergement, vide sinon")
+    booking_ref: str = Field(description="Numéro / code de réservation, vide sinon")
+    url: str = Field(description="Lien de l'annonce ou de la réservation, vide sinon")
+    checkin: str = Field(description="Arrivée et départ, ex. « Arrivée dès 15:00 · départ avant 11:00 », vide sinon")
+    arrival_info: str = Field(description="Consignes d'arrivée utiles : code de la boîte à clés, étage, wifi, parking... très court, vide sinon")
+    summary: str = Field(description="Une phrase : ce qui a été lu")
+
+
+STAY_SCAN_BRIEF = """Les fichiers joints dans ce dossier ({files}) sont des captures d'écran ou des PDF
+de la réservation d'un hébergement de voyage (Airbnb, Booking, hôtel, messages de l'hôte...).
+Ouvre-les TOUS avec l'outil Read et relève ce qui concerne l'hébergement et son hôte : nom de
+l'hébergement, nom de l'hôte, téléphone, email, adresse, numéro de réservation, lien, heures
+d'arrivée et de départ, consignes d'arrivée (code, boîte à clés, étage, wifi).
+RÈGLES STRICTES : n'invente RIEN, recopie seulement ce qui est écrit. Champ vide si l'information
+n'apparaît pas. Les numéros et codes sont recopiés exactement.
+{lang}
+
+Étape du voyage : {city} ({country}), du {arrive} au {leave}
+Hébergement déjà connu : {stay}
+"""
+
+
+def job_stay_scan(job: dict, req: dict, tmp: Path) -> dict:
+    stop_id = req.get("stop_id")
+    stop = (sb("GET", "trip_stops", params={"id": f"eq.{stop_id}", "select": "*"}) or [None])[0]
+    if not stop:
+        raise RuntimeError("Étape introuvable")
+    ids = [str(x) for x in (req.get("doc_ids") or [])][:10]
+    if not ids:
+        raise RuntimeError("Aucune capture jointe")
+    docs = sb("GET", "trip_documents", params={"id": f"in.({','.join(ids)})", "trip_id": f"eq.{stop['trip_id']}", "select": "id,path,mime,file_name"}) or []
+    names: list[str] = []
+    for i, d in enumerate(docs):
+        if not d.get("path"):
+            continue
+        r = requests.get(f"{SB_URL}/storage/v1/object/{DOCS_BUCKET}/{d['path']}", headers={"apikey": SB_KEY, "Authorization": f"Bearer {SB_KEY}"}, timeout=60)
+        if r.status_code >= 300:
+            continue
+        ext = "pdf" if (d.get("mime") == "application/pdf" or str(d.get("path")).lower().endswith(".pdf")) else (str(d["path"]).rsplit(".", 1)[-1].lower() if "." in str(d["path"]) else "jpg")
+        name = f"capture_{i + 1:02d}.{ext}"
+        (tmp / name).write_bytes(r.content)
+        names.append(name)
+    if not names:
+        raise RuntimeError("Captures illisibles ou introuvables")
+    hosts = list(stop.get("hosts") or [])
+    idx = req.get("index")
+    stay = (req.get("stay") or "").strip()
+    prompt = STAY_SCAN_BRIEF.format(
+        files=", ".join(names), lang=lang_line(req.get("lang", "fr")), city=stop.get("name") or "", country=stop.get("country") or "",
+        arrive=stop.get("arrive_date") or "?", leave=stop.get("leave_date") or "?", stay=stay or stop.get("stay_name") or "inconnu",
+    )
+    images = [tmp / n for n in names if not n.endswith(".pdf")]
+    data = claude_json(prompt, StayScanResult, cwd=tmp, tools=["Read"], timeout=600, span=(10, 90), codex_images=images)
+    applied: list[str] = []
+    if not data.get("found"):
+        return {**data, "applied": applied, "stay": stay, "stop_id": stop_id}
+
+    # On relit juste avant d'ecrire : quelqu'un a pu modifier l'etape entre-temps
+    fresh = (sb("GET", "trip_stops", params={"id": f"eq.{stop_id}", "select": "*"}) or [stop])[0]
+    hosts = list(fresh.get("hosts") or [])
+    name = (data.get("stay_name") or stay or fresh.get("stay_name") or "").strip()
+    j = idx if isinstance(idx, int) and 0 <= idx < len(hosts) else None
+    if j is None and name:
+        j = next((i for i, h in enumerate(hosts) if (h.get("stay") or "").strip().lower() == name.lower()), None)
+    if j is None:
+        hosts.append({"stay": name, "name": "", "phone": "", "email": "", "note": ""})
+        j = len(hosts) - 1
+        applied.append("stay")
+    h = dict(hosts[j])
+    if name and not (h.get("stay") or "").strip():
+        h["stay"] = name
+    for key, val in (("name", data.get("host_name")), ("phone", data.get("phone")), ("email", data.get("email"))):
+        if val and val.strip() and not (h.get(key) or "").strip():
+            h[key] = val.strip()
+            applied.append(key)
+    extra = [x.strip() for x in (data.get("checkin"), data.get("arrival_info")) if x and x.strip()]
+    note = (h.get("note") or "").strip()
+    add = [x for x in extra if x.lower() not in note.lower()]
+    if add:
+        h["note"] = "\n".join([note, *add]).strip()[:600]
+        applied.append("note")
+    hosts[j] = h
+    patch: dict = {"hosts": hosts}
+    for col, val in (("stay_name", name), ("stay_address", data.get("address")), ("stay_ref", data.get("booking_ref")), ("stay_url", data.get("url"))):
+        if val and val.strip() and not (fresh.get(col) or "").strip():
+            patch[col] = val.strip()[:300]
+            applied.append(col)
+    sb("PATCH", "trip_stops", params={"id": f"eq.{stop_id}"}, body=patch, prefer="return=minimal")
+    return {**data, "applied": applied, "stay": name, "stop_id": stop_id}
 
 
 

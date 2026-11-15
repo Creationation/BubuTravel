@@ -1,13 +1,113 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { StopHost } from '../../lib/types'
 import { useAiJobs } from '../../context/AiJobsContext'
 import { useFeedback } from '../../context/FeedbackContext'
+import { useTx } from '../../context/TranslationContext'
 import { useI18n, useT } from '../../i18n/I18nContext'
+import { compressImage } from '../../lib/images'
+import { createDocument } from '../../lib/tripApi'
 import EditButton from '../EditButton'
 
 export const EMPTY_HOST: StopHost = { stay: '', name: '', phone: '', email: '', note: '' }
 
 const digits = (phone: string) => phone.replace(/[^\d+]/g, '')
+
+type ScanStop = { id: string; trip_id: string; name: string }
+
+/**
+ * « Lire mes captures » : on choisit des captures d'ecran ou le PDF de la
+ * reservation (Airbnb, Booking, messages de l'hote...). Chaque fichier est
+ * range dans les documents de l'hebergement (on le retrouve sur la fiche),
+ * puis l'IA le lit et remplit l'hote : nom, telephone, email, adresse,
+ * heures et consignes d'arrivee. Marche aussi appli fermee.
+ */
+export function StayScan({
+  stop,
+  index,
+  stay,
+  compact = false,
+  onDone,
+}: {
+  stop: ScanStop
+  /** Hote a completer ; null = un nouvel hebergement sera cree depuis les captures */
+  index: number | null
+  stay: string
+  compact?: boolean
+  onDone?: () => void
+}) {
+  const { t, lang } = useI18n()
+  const tx = useTx()
+  const { jobs, queue, retry } = useAiJobs()
+  const fb = useFeedback()
+  const input = useRef<HTMLInputElement>(null)
+  const [sending, setSending] = useState(false)
+
+  const job = jobs.find((j) => j.kind === 'stay_scan' && j.input?.stop_id === stop.id && (index === null ? j.input?.index == null : j.input?.index === index))
+  const running = sending || (job && (job.status === 'pending' || job.status === 'processing'))
+  const res = job?.status === 'ready' ? (job.result as { applied?: string[]; summary?: string } | null) : null
+
+  async function send(list: FileList | null) {
+    const files = [...(list ?? [])].filter((f) => f.type.startsWith('image/') || f.type === 'application/pdf').slice(0, 10)
+    if (!files.length) return
+    setSending(true)
+    try {
+      const ids: string[] = []
+      for (const [i, f] of files.entries()) {
+        const { file } = await compressImage(f)
+        const doc = await createDocument(
+          { trip_id: stop.trip_id, stop_id: stop.id, kind: 'stay', title: `${stay || stop.name} · ${i + 1}` },
+          file,
+        )
+        ids.push(doc.id)
+      }
+      await queue('stay_scan', { stop_id: stop.id, index, stay, doc_ids: ids, lang }, stop.trip_id)
+      fb.toast(t('host.scanLaunched'), { icon: '📷' })
+      onDone?.()
+    } catch (err) {
+      fb.toast(err instanceof Error ? err.message : String(err), { icon: '⚠️', tone: 'bad' })
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <input
+        ref={input}
+        type="file"
+        accept="image/*,application/pdf"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          void send(e.target.files)
+          e.target.value = ''
+        }}
+      />
+      {running ? (
+        <p className="rounded-xl bg-surface-2 px-3 py-2 text-[12.5px] font-semibold text-text-soft">
+          <span className="ai-spin inline-block">📷</span> {t('host.scanning')}
+        </p>
+      ) : job?.status === 'error' ? (
+        <div className="flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2">
+          <p className="min-w-0 flex-1 text-[12.5px] font-semibold text-[#b4533f]">⚠️ {t('host.scanFailed')}</p>
+          <button onClick={() => void retry(job).catch(() => undefined)} className="btn btn-xs btn-accent">
+            ↻ {t('tc.retry')}
+          </button>
+        </div>
+      ) : (
+        <button onClick={() => input.current?.click()} className={`btn btn-xs w-full ${compact ? 'btn-quiet' : 'btn-accent'}`} title={t('host.scanHint')}>
+          📷 {t('host.scan')}
+        </button>
+      )}
+      {res && (
+        <p className="text-[12px] leading-snug text-text-muted">
+          {res.applied?.length ? `✅ ${t('host.scanDone', { n: res.applied.length })}` : `ℹ️ ${t('host.scanNothing')}`}
+          {res.summary ? ` · ${tx(res.summary)}` : ''}
+        </p>
+      )}
+    </div>
+  )
+}
 
 /**
  * Contacts des hotes d'une etape : un tap pour appeler, WhatsApp ou ecrire.
@@ -24,9 +124,10 @@ export function HostCards({
   compact?: boolean
   onSave?: (next: StopHost[]) => Promise<void>
   /** Etape concernee : active la recherche des coordonnees avec l'IA (Haiku, en arriere-plan) */
-  stop?: { id: string; trip_id: string }
+  stop?: { id: string; trip_id: string; name?: string }
 }) {
   const t = useT()
+  const tx = useTx()
   const { lang } = useI18n()
   const { jobs, queue, retry } = useAiJobs()
   const fb = useFeedback()
@@ -81,11 +182,25 @@ export function HostCards({
         {res && (
           <p className="text-[12px] leading-snug text-text-muted">
             {res.found && res.applied?.length ? `✅ ${t('host.found', { n: res.applied.length })} · ` : res.found ? '' : `ℹ️ ${t('host.notFound')} · `}
-            {res.summary}
+            {tx(res.summary)}
           </p>
         )}
+        <StayScan stop={{ ...stop, name: stop.name ?? h.stay }} index={index} stay={h.stay} compact />
       </div>
     )
+  }
+
+  async function remove(index: number) {
+    if (!onSave) return
+    const before = all
+    const ok = await fb.confirmDelete({
+      title: t('host.deleteTitle'),
+      subject: [all[index]?.stay, all[index]?.name].filter(Boolean).join(' · ') || t('host.stay'),
+      done: t('host.deleted'),
+      run: () => onSave(all.filter((_, i) => i !== index)),
+      undo: () => onSave(before),
+    })
+    if (ok) setEditing(null)
   }
 
   function edit(index: number) {
@@ -146,6 +261,9 @@ export function HostCards({
                   {t('common.cancel')}
                 </button>
               </div>
+              <button onClick={() => void remove(index)} disabled={busy} className="btn btn-quiet btn-xs w-full !text-[#b4533f]">
+                🗑️ {t('host.delete')}
+              </button>
             </div>
           )
         }
@@ -156,7 +274,7 @@ export function HostCards({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[14px] font-bold">{h.stay || t('host.stay')}</p>
                 <p className="text-[13px] text-text-muted">{h.name ? t('host.named', { name: h.name }) : t('host.noName')}</p>
-                {h.note && <p className="mt-1 text-[12px] text-text-muted">{h.note}</p>}
+                {h.note && <p className="mt-1 whitespace-pre-line text-[12px] text-text-muted">{tx(h.note)}</p>}
               </div>
               {onSave && (
                 <EditButton onClick={() => edit(index)} />

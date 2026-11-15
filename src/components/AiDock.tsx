@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAiJobs } from '../context/AiJobsContext'
 import type { AiJob } from '../context/AiJobsContext'
+import { useTx } from '../context/TranslationContext'
 import { useI18n } from '../i18n/I18nContext'
 import AiGauge from './AiGauge'
 import TaskCenter, { canRetry, useJobGo, useJobLabel } from './TaskCenter'
@@ -14,6 +15,7 @@ const running = (j: AiJob) => j.status === 'pending' || j.status === 'processing
 export default function AiDock() {
   const { jobs, dismiss } = useAiJobs()
   const { t } = useI18n()
+  const tx = useTx()
   const { retry } = useAiJobs()
   const [center, setCenter] = useState(false)
   const [open, setOpen] = useState(false)
@@ -68,7 +70,7 @@ export default function AiDock() {
                   {running(j) ? (
                     <AiGauge job={j} compact queuePos={j.status === 'pending' ? active.filter((x) => x.status === 'pending' && x.created_at >= j.created_at).length : undefined} />
                   ) : (
-                    <span className="block truncate text-[11px] text-text-muted">{j.status === 'error' ? j.error : t('ai.done')}</span>
+                    <span className="block truncate text-[11px] text-text-muted">{j.status === 'error' ? tx(j.error) : t('ai.done')}</span>
                   )}
                 </button>
                 {canRetry(j) && (

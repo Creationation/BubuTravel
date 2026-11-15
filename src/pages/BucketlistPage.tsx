@@ -8,13 +8,15 @@ import AppShell from '../components/AppShell'
 import MapCanvas from '../components/MapCanvas'
 import Reveal from '../components/Reveal'
 import { useT } from '../i18n/I18nContext'
-import { countryName, categoryLabel } from '../lib/countryName'
+import { countryName, categoryLabel, sameCountryName, uniqueCountries } from '../lib/countryName'
 import { placeName } from '../lib/discover'
+import { useTx } from '../context/TranslationContext'
 
 type Filter = { kind: 'all' } | { kind: 'country'; value: string } | { kind: 'category'; value: string }
 
 export default function BucketlistPage() {
   const t = useT()
+  const tx = useTx()
   const { wishlist, categories, categoryOf, edit, remove, trips, loading } = usePlaces()
   const [filter, setFilter] = useState<Filter>({ kind: 'all' })
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -22,12 +24,12 @@ export default function BucketlistPage() {
   const [error, setError] = useState<string | null>(null)
 
   const countries = useMemo(
-    () => [...new Set(wishlist.map((p) => p.country).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')),
+    () => uniqueCountries(wishlist.map((p) => p.country)).sort((a, b) => a.localeCompare(b, 'fr')),
     [wishlist],
   )
 
   const visible = useMemo(() => {
-    if (filter.kind === 'country') return wishlist.filter((p) => p.country === filter.value)
+    if (filter.kind === 'country') return wishlist.filter((p) => sameCountryName(p.country, filter.value))
     if (filter.kind === 'category') return wishlist.filter((p) => p.category_id === filter.value)
     return wishlist
   }, [wishlist, filter])
@@ -140,7 +142,7 @@ export default function BucketlistPage() {
                     <div className="panel lift flex h-full flex-col p-5">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="eyebrow">{place.country}</p>
+                          <p className="eyebrow">{countryName(place.country)}</p>
                           <h2 className="display-sm mt-1.5 truncate text-xl">{placeName(place)}</h2>
                           {place.city && (
                             <p className="mt-0.5 text-[13px] text-text-muted">{place.city}</p>
@@ -158,13 +160,13 @@ export default function BucketlistPage() {
 
                       {place.notes && (
                         <p className="mt-3 line-clamp-3 text-[13px] leading-relaxed text-text-soft">
-                          {place.notes}
+                          {tx(place.notes)}
                         </p>
                       )}
 
                       <div className="mt-3 flex flex-wrap gap-2 text-[12px] text-text-muted">
                         {place.visit_date && <span>{t('wish.targetedOn', { date: formatDate(place.visit_date) })}</span>}
-                        {trip && <span>· {trip.title}</span>}
+                        {trip && <span>· {tx(trip.title)}</span>}
                       </div>
 
                       <div className="mt-auto flex flex-wrap gap-2 pt-4">

@@ -6,7 +6,9 @@ import { supabase } from '../../lib/supabase'
 import type { Trip, TripVaccine, VaccineEntry, VaccineStatus } from '../../lib/types'
 import type { TripHub } from '../../lib/useTripHub'
 import { useI18n } from '../../i18n/I18nContext'
-import { countryName } from '../../lib/countryName'
+import { countryId, countryName, sameCountryName, uniqueCountries } from '../../lib/countryName'
+import { useScope } from '../../context/TripScope'
+import { useTx } from '../../context/TranslationContext'
 import AiGauge from '../AiGauge'
 import { flagOf } from '../../lib/countries'
 
@@ -16,9 +18,7 @@ const DECIDED: VaccineStatus[] = ['taken', 'already', 'skip']
 
 /** Pays ou l'on dort, dans l'ordre du voyage. */
 export function tripCountries(hub: TripHub): string[] {
-  const list: string[] = []
-  for (const s of hub.stops) if (s.country && !list.includes(s.country)) list.push(s.country)
-  return list
+  return uniqueCountries(hub.stops.map((s) => s.country))
 }
 
 /**
@@ -38,14 +38,14 @@ export function useVaccineAutoQueue(trip: Trip | undefined, hub: TripHub) {
         db().from('ai_jobs').select('input, status, kind').eq('trip_id', trip.id).in('kind', ['vaccines', 'emergency']),
       ])
       const known = new Set([
-        ...((have ?? []) as unknown as { country: string }[]).map((r) => `vaccines:${r.country.toLowerCase()}`),
+        ...((have ?? []) as unknown as { country: string }[]).map((r) => `vaccines:${countryId(r.country)}`),
         ...((asked ?? []) as unknown as { input: { country?: string }; status: string; kind: string }[])
           .filter((r) => r.status !== 'error')
-          .map((r) => `${r.kind}:${(r.input?.country ?? '').toLowerCase()}`),
+          .map((r) => `${r.kind}:${countryId(r.input?.country ?? '')}`),
       ])
       for (const country of countries.split('|')) {
         for (const kind of ['vaccines', 'emergency']) {
-          const key = `${kind}:${country.toLowerCase()}`
+          const key = `${kind}:${countryId(country)}`
           if (cancelled || known.has(key)) continue
           known.add(key)
           await queue(kind, { country, lang }, trip.id).catch(() => undefined)
@@ -67,6 +67,7 @@ export function useVaccineAutoQueue(trip: Trip | undefined, hub: TripHub) {
  */
 export default function VaccinesTab({ trip, hub }: { trip: Trip; hub: TripHub }) {
   const { t, lang } = useI18n()
+  const tx = useTx()
   const { user } = useAuth()
   const { queue, jobs } = useAiJobs()
   const [rows, setRows] = useState<TripVaccine[]>([])
@@ -76,6 +77,7 @@ export default function VaccinesTab({ trip, hub }: { trip: Trip; hub: TripHub })
   const [adding, setAdding] = useState<string | null>(null)
   const [newName, setNewName] = useState('')
   const [costDraft, setCostDraft] = useState<Record<string, string>>({})
+  const scope = useScope()
 
   const load = useCallback(async () => {
     const { data, error: err } = await db().from('trip_vaccines').select('*').eq('trip_id', trip.id).order('created_at')
@@ -95,10 +97,9 @@ export default function VaccinesTab({ trip, hub }: { trip: Trip; hub: TripHub })
   }, [readyKey, load])
 
   const countries = useMemo(() => {
-    const list = tripCountries(hub)
-    for (const r of rows) if (!list.includes(r.country)) list.push(r.country)
-    return list
-  }, [hub, rows])
+    // Un seul pays affiche : les vaccins de l'autre pays n'apparaissent pas
+    return uniqueCountries([...tripCountries(hub), ...rows.filter((r) => scope.isIn(r.country)).map((r) => r.country)])
+  }, [hub, rows, scope])
 
   const people = hub.people
   const entryOf = (v: TripVaccine, uid: string): VaccineEntry => v.entries?.[uid] ?? { status: 'todo' }
@@ -116,6 +117,7 @@ export default function VaccinesTab({ trip, hub }: { trip: Trip; hub: TripHub })
     const spent = new Map<string, number>()
     let estimated = 0
     for (const v of rows) {
+      if (!scope.isIn(v.country)) continue
       for (const p of people) {
         const e = v.entries?.[p.user_id]
         if (e?.status === 'taken' && e.cost) spent.set(e.currency ?? 'EUR', (spent.get(e.currency ?? 'EUR') ?? 0) + e.cost)
@@ -123,7 +125,7 @@ export default function VaccinesTab({ trip, hub }: { trip: Trip; hub: TripHub })
       }
     }
     return { spent: [...spent.entries()], estimated }
-  }, [rows, people])
+  }, [rows, people, scope])
 
   async function syncTodo(v: TripVaccine, entries: Record<string, VaccineEntry>) {
     if (!v.todo_id) return
@@ -218,8 +220,8 @@ export default function VaccinesTab({ trip, hub }: { trip: Trip; hub: TripHub })
       {countries.length === 0 && <p className="rounded-[22px] border border-dashed border-line-strong p-5 text-[14px] text-text-muted">{t('vac.noCountry')}</p>}
 
       {countries.map((country) => {
-        const list = rows.filter((r) => r.country === country)
-        const running = jobs.find((j) => j.kind === 'vaccines' && j.trip_id === trip.id && String(j.input?.country) === country && (j.status === 'pending' || j.status === 'processing'))
+        const list = rows.filter((r) => sameCountryName(r.country, country))
+        const running = jobs.find((j) => j.kind === 'vaccines' && j.trip_id === trip.id && sameCountryName(String(j.input?.country ?? ''), country) && (j.status === 'pending' || j.status === 'processing'))
         return (
           <section key={country}>
             <div className="mb-3 flex items-center justify-between gap-2">
@@ -247,24 +249,24 @@ export default function VaccinesTab({ trip, hub }: { trip: Trip; hub: TripHub })
                 <li key={v.id} className="rounded-[22px] border border-line bg-surface p-4 shadow-[var(--shadow-sm)]">
                   <div className="flex items-start gap-2">
                     <div className="min-w-0 flex-1">
-                      <p className="text-[16px] font-extrabold">💉 {v.name}</p>
+                      <p className="text-[16px] font-extrabold">💉 {tx(v.name)}</p>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         <span className={`chip ${v.level === 'required' ? 'chip-bad' : v.level === 'recommended' ? 'chip-warn' : ''}`}>{t(`vac.level.${v.level}` as 'vac.level.required')}</span>
                         {v.est_price ? <span className="chip num">~{money(v.est_price, v.currency)} / {t('vac.perPerson')}</span> : null}
-                        {v.timing && <span className="chip">⏱ {v.timing}</span>}
+                        {v.timing && <span className="chip">⏱ {tx(v.timing)}</span>}
                       </div>
                     </div>
                     <button onClick={() => void remove(v)} className={`btn btn-xs shrink-0 ${confirmId === v.id ? 'btn-accent' : 'btn-quiet'}`} aria-label={t('common.delete')}>
                       {confirmId === v.id ? t('common.confirm') : '×'}
                     </button>
                   </div>
-                  {v.why && <p className="mt-2 text-[13.5px] leading-snug text-text-soft">{v.why}</p>}
-                  {(v.doses || v.advice) && <p className="mt-1 text-[12.5px] leading-snug text-text-muted">{[v.doses, v.advice].filter(Boolean).join(' · ')}</p>}
+                  {v.why && <p className="mt-2 text-[13.5px] leading-snug text-text-soft">{tx(v.why)}</p>}
+                  {(v.doses || v.advice) && <p className="mt-1 text-[12.5px] leading-snug text-text-muted">{[tx(v.doses), tx(v.advice)].filter(Boolean).join(' · ')}</p>}
                   {v.sources?.length > 0 && (
                     <p className="mt-1.5 flex flex-wrap gap-x-3 text-[11px] text-text-muted">
                       {v.sources.slice(0, 3).map((s) => (
                         <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="hover:underline">
-                          {s.title || s.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]}
+                          {tx(s.title) || s.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]}
                         </a>
                       ))}
                     </p>

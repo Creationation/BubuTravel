@@ -6,6 +6,9 @@ import type { Place } from '../lib/types'
 import { useI18n } from '../i18n/I18nContext'
 import type { Key } from '../i18n/fr'
 import Portal from './Portal'
+import { useTx } from '../context/TranslationContext'
+import { placeName } from '../lib/discover'
+import { countryCode } from '../lib/countryName'
 
 export type Feedback = {
   overall?: number
@@ -56,9 +59,9 @@ const CURRENCIES = ['THB', 'VND', 'EUR', 'USD']
 
 /** Devise par defaut d'apres le pays du lieu. */
 function defaultCurrency(place: Place): string {
-  const c = (place.country ?? '').toLowerCase()
-  if (c.includes('tha')) return 'THB'
-  if (c.includes('viet')) return 'VND'
+  const c = countryCode(place.country)
+  if (c === 'TH') return 'THB'
+  if (c === 'VN') return 'VND'
   return 'EUR'
 }
 
@@ -125,7 +128,7 @@ export default function ReviewSheet({ place, onClose }: { place: Place; onClose:
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-line-strong sm:hidden" />
-        <p className="text-center text-[13px] font-semibold text-text-muted">{place.name}</p>
+        <p className="text-center text-[13px] font-semibold text-text-muted">{placeName(place)}</p>
         <h2 className="mt-1 text-center text-[1.5rem] font-extrabold">{done ? t('rv.saved') : t('rv.title')}</h2>
 
         {!done && (
@@ -239,6 +242,7 @@ export default function ReviewSheet({ place, onClose }: { place: Place; onClose:
 /** Les avis du voyage sur ce lieu, en mots, un par voyageur. */
 export function ReviewSummary({ place, onEdit }: { place: Place; onEdit: () => void }) {
   const { t } = useI18n()
+  const tx = useTx()
   const { user } = useAuth()
   const all = Object.entries(feedbackOf(place))
   const hasMine = Boolean(user && feedbackOf(place)[user.id])
@@ -268,11 +272,11 @@ export function ReviewSummary({ place, onEdit }: { place: Place; onEdit: () => v
                           <dt className="text-text-muted">{label}</dt>
                           <dd className="text-right font-semibold">{value}</dd>
                         </div>
-                        {f.notes?.[k as Choice] && <p className="text-[13px] text-text-soft">{f.notes[k as Choice]}</p>}
+                        {f.notes?.[k as Choice] && <p className="text-[13px] text-text-soft">{tx(f.notes[k as Choice])}</p>}
                       </div>
                     ))}
                   </dl>
-                  {f.comment && <p className="mt-2 border-t border-line pt-2 text-[14px] leading-snug text-text-soft">{f.comment}</p>}
+                  {f.comment && <p className="mt-2 border-t border-line pt-2 text-[14px] leading-snug text-text-soft">{tx(f.comment)}</p>}
                 </li>
               )
             })}

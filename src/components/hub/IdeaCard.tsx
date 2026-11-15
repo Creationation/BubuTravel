@@ -9,6 +9,7 @@ import type { LinkIdea } from '../../lib/types'
 import { useI18n } from '../../i18n/I18nContext'
 import { CalendarIcon, ExternalIcon, PinIcon, SparkIcon, TrashIcon } from './icons'
 import { countryName } from '../../lib/countryName'
+import { useTx } from '../../context/TranslationContext'
 
 const PLATFORM_LABEL: Record<string, string> = {
   tiktok: 'TikTok',
@@ -24,6 +25,7 @@ const PLATFORM_LABEL: Record<string, string> = {
  */
 export default function IdeaCard({ idea, defaultTripId }: { idea: LinkIdea; defaultTripId?: string | null }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const { trips, add } = usePlaces()
   const a = idea.analysis
   const [tripId, setTripId] = useState<string>(idea.trip_id ?? defaultTripId ?? '')
@@ -133,10 +135,10 @@ export default function IdeaCard({ idea, defaultTripId }: { idea: LinkIdea; defa
             <SparkIcon size={17} />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[14px] font-medium">{idea.title || idea.url}</p>
+            <p className="truncate text-[14px] font-medium">{tx(idea.title) || idea.url}</p>
             <p className="text-[13px] text-text-muted">
               {idea.status === 'error'
-                ? `${t('idea.status.error')}${idea.error ? ` : ${idea.error}` : ''}`
+                ? `${t('idea.status.error')}${idea.error ? ` : ${tx(idea.error)}` : ''}`
                 : idea.status === 'processing'
                   ? t('idea.status.processing')
                   : t('idea.status.pending')}
@@ -148,7 +150,7 @@ export default function IdeaCard({ idea, defaultTripId }: { idea: LinkIdea; defa
             </button>
           )}
         </div>
-        {idea.note && <p className="mt-3 text-[13px] text-text-soft">« {idea.note} »</p>}
+        {idea.note && <p className="mt-3 text-[13px] text-text-soft">« {tx(idea.note)} »</p>}
         {error && <p className="notice notice-bad mt-3">{error}</p>}
       </article>
     )
@@ -162,29 +164,29 @@ export default function IdeaCard({ idea, defaultTripId }: { idea: LinkIdea; defa
         <div className="relative h-44 overflow-hidden bg-surface-2">
           <img src={idea.thumbnail} alt="" className="h-full w-full object-cover" loading="lazy" referrerPolicy="no-referrer" />
           <div className="absolute inset-0 bg-gradient-to-t from-black/45 to-transparent" />
-          {a.kind && <span className="chip absolute bottom-3 left-3 border-white/30 bg-black/30 text-white">{a.kind}</span>}
+          {a.kind && <span className="chip absolute bottom-3 left-3 border-white/30 bg-black/30 text-white">{tx(a.kind)}</span>}
         </div>
       )}
       <div className="p-5">
         {header}
-        <h3 className="display-sm mt-4 text-[1.6rem] leading-tight">{a.name}</h3>
+        <h3 className="display-sm mt-4 text-[1.6rem] leading-tight">{tx(a.name)}</h3>
         <p className="mt-1 flex items-center gap-1.5 text-[13px] text-text-muted">
           <PinIcon size={13} />
           {[a.place.name !== a.name ? a.place.name : '', a.place.city, countryName(a.place.country)].filter(Boolean).join(', ')}
         </p>
-        <p className="mt-3 text-[14px] leading-relaxed text-text-soft">{a.summary}</p>
+        <p className="mt-3 text-[14px] leading-relaxed text-text-soft">{tx(a.summary)}</p>
 
         <dl className="mt-4 grid grid-cols-2 gap-3 text-[13px]">
-          {a.price && <Info label={t('link.price')} value={a.price} />}
-          {a.duration && <Info label={t('link.duration')} value={a.duration} />}
-          {a.schedule && <Info label={t('idea.schedule')} value={a.schedule} />}
-          {a.best_time && <Info label={t('idea.bestTime')} value={a.best_time} />}
+          {a.price && <Info label={t('link.price')} value={tx(a.price)} />}
+          {a.duration && <Info label={t('link.duration')} value={tx(a.duration)} />}
+          {a.schedule && <Info label={t('idea.schedule')} value={tx(a.schedule)} />}
+          {a.best_time && <Info label={t('idea.bestTime')} value={tx(a.best_time)} />}
         </dl>
 
         {a.booking && (
           <p className="mt-4 rounded-xl bg-surface-2 px-3.5 py-2.5 text-[13px]">
             <span className="font-semibold">{t('link.book')} : </span>
-            {a.booking}
+            {tx(a.booking)}
             {a.booking_url && (
               <a href={a.booking_url} target="_blank" rel="noreferrer" className="ml-1.5 font-semibold text-accent">
                 ↗
@@ -199,7 +201,7 @@ export default function IdeaCard({ idea, defaultTripId }: { idea: LinkIdea; defa
             <p className="mt-2 text-[14px] font-semibold">
               {a.fit.stop_name ? t('link.fitsIn', { stop: a.fit.stop_name }) : t('link.noFit')}
             </p>
-            {a.fit.reason && <p className="mt-1 text-[13px] text-text-soft">{a.fit.reason}</p>}
+            {a.fit.reason && <p className="mt-1 text-[13px] text-text-soft">{tx(a.fit.reason)}</p>}
             {a.fit.suggested_dates.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {a.fit.suggested_dates.map((d) => (
@@ -223,7 +225,7 @@ export default function IdeaCard({ idea, defaultTripId }: { idea: LinkIdea; defa
             {a.tips.map((tip) => (
               <li key={tip} className="flex gap-2">
                 <span className="text-accent">•</span>
-                {tip}
+                {tx(tip)}
               </li>
             ))}
           </ul>
@@ -236,7 +238,7 @@ export default function IdeaCard({ idea, defaultTripId }: { idea: LinkIdea; defa
             </button>
             {showTranscript && (
               <p className="mt-2 whitespace-pre-wrap rounded-xl bg-surface-2 p-3 text-[12px] leading-relaxed text-text-soft">
-                {a.transcript_excerpt}
+                {tx(a.transcript_excerpt)}
               </p>
             )}
           </div>
@@ -247,7 +249,7 @@ export default function IdeaCard({ idea, defaultTripId }: { idea: LinkIdea; defa
             <span>{t('link.sources')} :</span>
             {a.sources.slice(0, 5).map((s) => (
               <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">
-                {s.title || new URL(s.url).hostname}
+                {tx(s.title) || new URL(s.url).hostname}
               </a>
             ))}
           </p>
@@ -265,7 +267,7 @@ export default function IdeaCard({ idea, defaultTripId }: { idea: LinkIdea; defa
                   <option value="">{t('idea.noTrip')}</option>
                   {trips.map((trip) => (
                     <option key={trip.id} value={trip.id}>
-                      {trip.title}
+                      {tx(trip.title)}
                     </option>
                   ))}
                 </select>

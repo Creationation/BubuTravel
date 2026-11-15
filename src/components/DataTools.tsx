@@ -9,10 +9,12 @@ import { useT } from '../i18n/I18nContext'
 import { fmtNum } from '../i18n/current'
 import { fetchExpenses } from '../lib/expenses'
 import type { Expense } from '../lib/types'
+import { useTx } from '../context/TranslationContext'
 
 /** Sauvegarde et exports : rien ne doit rester prisonnier de l'app. */
 export default function DataTools() {
   const t = useT()
+  const tx = useTx()
   const { user } = useAuth()
   const { places, trips, tracks, categories } = usePlaces()
   const [photos, setPhotos] = useState<Photo[]>([])
@@ -75,7 +77,7 @@ export default function DataTools() {
                   track.points.length < 2 ? t('track.tooFewPoints') : t('track.downloadGpx')
                 }
               >
-                {track.name}
+                {tx(track.name)}
                 <span className="text-text-muted">
                   {fmtNum(track.distance_km, 1)} km
                 </span>

@@ -16,6 +16,7 @@ import { modeKey } from './StopForm'
 import { SparkIcon, TodoKindIcon, TransportIcon } from './icons'
 import { countryName } from '../../lib/countryName'
 import Portal from '../Portal'
+import { useTx } from '../../context/TranslationContext'
 
 const BUDGETS: { value: ItineraryRequest['budget']; label: Key }[] = [
   { value: 'petit', label: 'planner.budgetSmall' },
@@ -52,6 +53,7 @@ export default function TripAssistant({
   onImported: () => void
 }) {
   const { t, lang, locale } = useI18n()
+  const tx = useTx()
   const draft = useDraft<Form>({
     key: `assistant:${trip.id}`,
     kind: 'assistant',
@@ -95,7 +97,7 @@ export default function TripAssistant({
         nationality: '',
         lang,
         today: todayIso(),
-        existing: hub.stops.map((s) => ({ name: s.name, arrive_date: s.arrive_date, leave_date: s.leave_date })),
+        existing: hub.allStops.map((s) => ({ name: s.name, arrive_date: s.arrive_date, leave_date: s.leave_date })),
       }, trip.id)
       setPlan(result)
     } catch (err) {
@@ -110,7 +112,7 @@ export default function TripAssistant({
     setImporting(true)
     setError(null)
     try {
-      const base = hub.stops.length ? Math.max(...hub.stops.map((s) => s.position)) + 1 : 0
+      const base = hub.allStops.length ? Math.max(...hub.allStops.map((s) => s.position)) + 1 : 0
       const created: TripStop[] = []
       for (const [i, s] of plan.stops.entries()) {
         const tr = s.transport_to_next
@@ -272,7 +274,7 @@ export default function TripAssistant({
             <div className="space-y-8">
               <div>
                 <p className="eyebrow">{t('ai.summary')}</p>
-                <p className="display-sm mt-3 text-[1.45rem] leading-snug">{plan.summary}</p>
+                <p className="display-sm mt-3 text-[1.45rem] leading-snug">{tx(plan.summary)}</p>
               </div>
 
               <section>
@@ -296,12 +298,12 @@ export default function TripAssistant({
                                 {nights !== null && ` · ${nights === 1 ? t('hub.night') : t('hub.nights', { n: nights })}`}
                               </span>
                             </div>
-                            <p className="mt-1.5 text-[13px] leading-relaxed text-text-soft">{s.why}</p>
+                            <p className="mt-1.5 text-[13px] leading-relaxed text-text-soft">{tx(s.why)}</p>
                             {s.highlights.length > 0 && (
                               <div className="mt-2.5 flex flex-wrap gap-1.5">
                                 {s.highlights.map((h) => (
                                   <span key={h} className="chip">
-                                    {h}
+                                    {tx(h)}
                                   </span>
                                 ))}
                               </div>
@@ -310,7 +312,7 @@ export default function TripAssistant({
                               <p className="mt-3 flex items-center gap-2 border-t border-dashed border-line pt-3 text-[12px] text-text-muted">
                                 <TransportIcon mode={s.transport_to_next.mode} size={14} />
                                 <span className="min-w-0 flex-1">
-                                  {s.transport_to_next.details} ·{' '}
+                                  {tx(s.transport_to_next.details)} ·{' '}
                                   {t('ai.duration', { h: Math.round(s.transport_to_next.duration_hours * 10) / 10 })}
                                   {s.transport_to_next.price_estimate > 0 &&
                                     ` · ~${Math.round(s.transport_to_next.price_estimate)} ${s.transport_to_next.currency}`}
@@ -335,8 +337,8 @@ export default function TripAssistant({
                           <TodoKindIcon kind={todo.kind} size={15} />
                         </span>
                         <div className="min-w-0 flex-1">
-                          <p className="text-[14px]">{todo.title}</p>
-                          {todo.notes && <p className="text-[12px] text-text-muted">{todo.notes}</p>}
+                          <p className="text-[14px]">{tx(todo.title)}</p>
+                          {todo.notes && <p className="text-[12px] text-text-muted">{tx(todo.notes)}</p>}
                         </div>
                         {todo.due_date && (
                           <span className="chip num">{t('ai.dueBy', { date: shortDate(todo.due_date, locale) })}</span>
@@ -353,8 +355,8 @@ export default function TripAssistant({
                   <div className="grid gap-3 sm:grid-cols-2">
                     {plan.admin.map((a, i) => (
                       <div key={i} className="card p-4">
-                        <p className="text-[14px] font-semibold">{a.title}</p>
-                        <p className="mt-1 text-[13px] leading-relaxed text-text-soft">{a.detail}</p>
+                        <p className="text-[14px] font-semibold">{tx(a.title)}</p>
+                        <p className="mt-1 text-[13px] leading-relaxed text-text-soft">{tx(a.detail)}</p>
                       </div>
                     ))}
                   </div>

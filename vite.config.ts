@@ -9,7 +9,9 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // 'prompt' : la nouvelle version attend que l'app l'installe au bon
+      // moment (UpdatePrompt), au lieu de recharger la page en pleine saisie
+      registerType: 'prompt',
       includeAssets: ['favicon.ico', 'favicon.png', 'icons/apple-touch-icon.png', 'icons/logo-64.png'],
       manifest: {
         name: 'BuBuTravel, carnet de voyage',
@@ -48,8 +50,9 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Nouvelle version active tout de suite, sans attendre la fermeture de l app
-        skipWaiting: true,
+        // La nouvelle version attend le feu vert de l'app (UpdatePrompt) :
+        // plus jamais de rechargement surprise pendant qu'on modifie quelque chose
+        skipWaiting: false,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],

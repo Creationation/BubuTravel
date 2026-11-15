@@ -7,9 +7,10 @@ import type { TripHub } from '../../lib/useTripHub'
 import { useI18n } from '../../i18n/I18nContext'
 import type { Key } from '../../i18n/fr'
 import { BellIcon, CheckIcon, TodoKindIcon, TrashIcon } from './icons'
-import { countryName } from '../../lib/countryName'
+import { countryName, sameCountryName, uniqueCountries } from '../../lib/countryName'
 import { TOPICS, topicOf } from '../../lib/discover'
 import { useScope } from '../../context/TripScope'
+import { useTx } from '../../context/TranslationContext'
 
 export const KINDS: TodoKind[] = ['todo', 'booking', 'admin', 'packing']
 const kindKey = (k: TodoKind): Key => `todo.kind.${k}` as Key
@@ -55,18 +56,16 @@ export default function TodoTab({ hub, autoAdd = false }: { hub: TripHub; autoAd
   const [error, setError] = useState<string | null>(null)
   const today = todayIso()
 
-  const countries = useMemo(() => {
-    const list: string[] = []
-    for (const s of hub.stops) if (s.country && !list.includes(s.country)) list.push(s.country)
-    for (const x of hub.todos) if (x.country && !list.includes(x.country)) list.push(x.country)
-    return list
-  }, [hub.stops, hub.todos])
+  const countries = useMemo(
+    () => uniqueCountries([...hub.stops.map((s) => s.country), ...hub.todos.map((x) => x.country)]),
+    [hub.stops, hub.todos],
+  )
 
   const scope = useScope()
   const visible = hub.todos.filter(
     (todo) =>
       (filter === 'all' || todo.kind === filter) &&
-      (place === '*' || (todo.country ?? '') === place) &&
+      (place === '*' || (place === '' ? !todo.country : sameCountryName(todo.country, place))) &&
       (!scope.country || !todo.country || scope.isIn(todo.country)),
   )
   const grouped = useMemo(() => {
@@ -234,6 +233,7 @@ function TodoRow({
   onRemove: () => void
 }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const stop = stops.find((s) => s.id === todo.stop_id)
   return (
     <li className="group flex items-start gap-3.5 border-b border-line px-4 py-3.5 last:border-b-0 sm:px-5">
@@ -247,7 +247,7 @@ function TodoRow({
         {todo.done && <CheckIcon size={13} />}
       </button>
       <div className="min-w-0 flex-1">
-        <p className={`text-[15px] leading-snug ${todo.done ? 'text-text-muted line-through' : ''}`}>{todo.title}</p>
+        <p className={`text-[15px] leading-snug ${todo.done ? 'text-text-muted line-through' : ''}`}>{tx(todo.title)}</p>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px] text-text-muted">
           {todo.kind !== 'todo' && (
             <span className="chip">
@@ -268,7 +268,7 @@ function TodoRow({
           )}
           {stop && <span className="chip">{stop.name}</span>}
         </div>
-        {todo.notes && <p className="mt-1.5 text-[13px] text-text-soft">{todo.notes}</p>}
+        {todo.notes && <p className="mt-1.5 text-[13px] text-text-soft">{tx(todo.notes)}</p>}
       </div>
       <button
         onClick={onRemove}

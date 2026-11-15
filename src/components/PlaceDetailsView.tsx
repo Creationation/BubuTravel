@@ -11,6 +11,7 @@ import { ReviewSummary, askReview } from './ReviewSheet'
 import { pickDetails } from '../lib/discover'
 import RouteSheet from './RouteSheet'
 import { placeName } from '../lib/discover'
+import { useTx } from '../context/TranslationContext'
 
 /** La position du lieu est-elle fiable (et pas le centre de la ville) ? */
 export function isExact(place: Place): boolean {
@@ -118,6 +119,7 @@ export function PlaceHero({ place, onZoom }: { place: Place; onZoom: (urls: stri
 
 export default function PlaceDetailsView({ place }: { place: Place }) {
   const { t, lang } = useI18n()
+  const tx = useTx()
   const online = useAnalyzerOnline()
   const { queue, activeFor, jobs } = useAiJobs()
   const d = pickDetails(place.details)
@@ -214,24 +216,24 @@ export default function PlaceDetailsView({ place }: { place: Place }) {
         <p className="mt-2 text-[12px] leading-snug text-text-muted">
           {running ? t('pd.fillingHint') : online === false ? t('pd.offline') : t('pd.fillHint')}
         </p>
-        {failed && !running && <p className="mt-2 text-[12px] text-[#b4533f]">⚠️ {failed.error}</p>}
+        {failed && !running && <p className="mt-2 text-[12px] text-[#b4533f]">⚠️ {tx(failed.error)}</p>}
       </div>
       {error && <p className="notice notice-bad">{error}</p>}
 
       {d && (
         <>
-          {d.kind && <p className="eyebrow eyebrow-dot">{d.kind}</p>}
+          {d.kind && <p className="eyebrow eyebrow-dot">{tx(d.kind)}</p>}
           {d.full_name && d.full_name !== place.name && (
-            <p className="-mt-2 text-[14px] font-semibold text-text-soft">{d.full_name}</p>
+            <p className="-mt-2 text-[14px] font-semibold text-text-soft">{tx(d.full_name)}</p>
           )}
-          {d.summary && <ClampText text={d.summary} lines={3} className="text-[15px] leading-relaxed text-text-soft" />}
+          {d.summary && <ClampText text={tx(d.summary)} lines={3} className="text-[15px] leading-relaxed text-text-soft" />}
           <Info d={d} />
           {d.sources.length > 0 && (
             <p className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-text-muted">
               <span>{t('pd.sources')} :</span>
               {d.sources.slice(0, 4).map((s) => (
                 <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="hover:text-text hover:underline">
-                  {s.title || s.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]}
+                  {tx(s.title) || s.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]}
                 </a>
               ))}
             </p>
@@ -248,6 +250,7 @@ export default function PlaceDetailsView({ place }: { place: Place }) {
  */
 function Info({ d }: { d: PlaceDetails }) {
   const { t } = useI18n()
+  const tx = useTx()
   const rows = (
     [
       [t('pd.price'), d.price],
@@ -265,7 +268,7 @@ function Info({ d }: { d: PlaceDetails }) {
             <div key={k} className="px-3.5 py-2.5">
               <dt className="text-[10px] font-bold uppercase tracking-[0.12em] text-text-muted">{k}</dt>
               <dd className="mt-0.5">
-                <ClampText text={v} lines={2} className="text-[14px] leading-snug" />
+                <ClampText text={tx(v)} lines={2} className="text-[14px] leading-snug" />
               </dd>
             </div>
           ))}
@@ -283,7 +286,7 @@ function Info({ d }: { d: PlaceDetails }) {
           <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
             {d.menu.slice(0, 5).map((m) => (
               <li key={m.name} className="flex items-baseline justify-between gap-3 px-3.5 py-2.5 text-[14px]">
-                <span className="min-w-0 truncate">{m.name}</span>
+                <span className="min-w-0 truncate">{tx(m.name)}</span>
                 {m.price && <span className="num shrink-0 font-bold text-accent">{m.price}</span>}
               </li>
             ))}
@@ -297,7 +300,7 @@ function Info({ d }: { d: PlaceDetails }) {
             {d.tips.slice(0, 3).map((tip) => (
               <li key={tip} className="flex gap-2">
                 <span className="text-accent">•</span>
-                <span className="min-w-0">{tip}</span>
+                <span className="min-w-0">{tx(tip)}</span>
               </li>
             ))}
           </ul>

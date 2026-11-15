@@ -4,6 +4,7 @@ import { deleteIdea, inQueue, isStuck, retryIdea, useAnalyzerOnline } from '../.
 import { errorMessage, recordAppError } from '../../lib/errors'
 import type { LinkIdea } from '../../lib/types'
 import { useI18n } from '../../i18n/I18nContext'
+import { useTx } from '../../context/TranslationContext'
 
 const PLATFORM_ICON: Record<string, string> = { tiktok: '🎵', instagram: '📸', youtube: '▶️', maps: '🗺️', web: '🌐' }
 /** Duree moyenne constatee d'une analyse (video + voix + recherche web). */
@@ -23,6 +24,7 @@ function mmss(ms: number) {
  */
 export default function IdeaQueue({ ideas }: { ideas: LinkIdea[] }) {
   const { t } = useI18n()
+  const tx = useTx()
   const fb = useFeedback()
   const online = useAnalyzerOnline()
   const [, setTick] = useState(0)
@@ -67,9 +69,9 @@ export default function IdeaQueue({ ideas }: { ideas: LinkIdea[] }) {
     for (const x of ideas) {
       const was = before.get(x.id)
       if (!was || was === x.status) continue
-      if (x.status === 'error') fb.toast(t('idea.queue.failedToast', { name: x.note || x.title || x.url }), { icon: '⚠️', tone: 'bad' })
+      if (x.status === 'error') fb.toast(t('idea.queue.failedToast', { name: tx(x.note) || tx(x.title) || x.url }), { icon: '⚠️', tone: 'bad' })
       else if ((x.status === 'ready' || x.status === 'archived') && (was === 'processing' || was === 'pending'))
-        fb.toast(t('idea.queue.doneToast', { name: x.analysis?.name || x.title || x.note || '' }), { icon: x.place_id ? '📍' : '✅' })
+        fb.toast(t('idea.queue.doneToast', { name: tx(x.analysis?.name) || tx(x.title) || tx(x.note) || '' }), { icon: x.place_id ? '📍' : '✅' })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ideas])
@@ -111,7 +113,7 @@ export default function IdeaQueue({ ideas }: { ideas: LinkIdea[] }) {
                     {PLATFORM_ICON[x.platform ?? 'web'] ?? '🌐'}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14px] font-bold">{x.note || x.title || x.url}</span>
+                    <span className="block truncate text-[14px] font-bold">{tx(x.note) || tx(x.title) || x.url}</span>
                     <span className="block text-[12px] text-text-muted">
                       {stuck
                         ? t('idea.queue.stuck')
@@ -172,10 +174,10 @@ export default function IdeaQueue({ ideas }: { ideas: LinkIdea[] }) {
                 <div className="flex items-center gap-2">
                   <span className="text-lg">{PLATFORM_ICON[x.platform ?? 'web'] ?? '🌐'}</span>
                   <a href={x.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-[14px] font-bold">
-                    {x.note || x.title || x.url}
+                    {tx(x.note) || tx(x.title) || x.url}
                   </a>
                 </div>
-                <p className="mt-1 line-clamp-3 text-[12.5px] text-text-soft">{x.error || t('idea.queue.unknownError')}</p>
+                <p className="mt-1 line-clamp-3 text-[12.5px] text-text-soft">{tx(x.error) || t('idea.queue.unknownError')}</p>
                 <div className="mt-2 flex items-center gap-2">
                   <button onClick={() => void act(x.id, () => retryIdea(x.id))} disabled={busy !== null} className="btn btn-accent btn-xs">
                     ↻ {t('idea.retry')}

@@ -10,9 +10,12 @@ import Countdown from '../components/Countdown'
 import { flagOf } from '../lib/countries'
 import { useI18n } from '../i18n/I18nContext'
 import { autoCover } from '../lib/discover'
+import { countryName, uniqueCountries } from '../lib/countryName'
+import { useTx } from '../context/TranslationContext'
 
 export default function TripsPage() {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const { trips, places, loading } = usePlaces()
   const [params] = useSearchParams()
   const [creating, setCreating] = useState(() => params.get('nouveau') === '1')
@@ -51,9 +54,7 @@ export default function TripsPage() {
           <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {trips.map((trip, i) => {
               const count = places.filter((p) => p.trip_id === trip.id).length
-              const countries = new Set(
-                places.filter((p) => p.trip_id === trip.id).map((p) => p.country),
-              )
+              const countries = uniqueCountries(places.filter((p) => p.trip_id === trip.id).map((p) => p.country))
               return (
                 <Reveal key={trip.id} delay={i * 60}>
                   <Link to={`/voyages/${trip.id}`} className="panel lift block overflow-hidden">
@@ -65,15 +66,15 @@ export default function TripsPage() {
                       ) : (
                         // Sans photo de couverture : les drapeaux des pays du voyage
                         <div className="flex h-full w-full items-center justify-center gap-3 text-6xl drop-shadow-lg">
-                          {[...countries].slice(0, 4).map((c) => (
+                          {countries.slice(0, 4).map((c) => (
                             <span key={c}>{flagOf(c)}</span>
                           ))}
-                          {countries.size === 0 && <span>🧳</span>}
+                          {countries.length === 0 && <span>🧳</span>}
                         </div>
                       )}
                     </div>
                     <div className="p-5">
-                      <h2 className="display-sm text-xl">{trip.title}</h2>
+                      <h2 className="display-sm text-xl">{tx(trip.title)}</h2>
                       <p className="mt-1.5 text-[13px] text-text-muted">
                         {trip.status === 'planning' && (
                           <span className="mr-1.5 rounded-full border border-line px-1.5 py-0.5 text-[10px]">{t('trips.toPrepare')}</span>
@@ -82,7 +83,7 @@ export default function TripsPage() {
                       </p>
                       <p className="mt-3 text-[13px] text-text-soft">
                         📍 {plural(count, t('unit.place'), t('unit.places'))}
-                        {countries.size > 0 && ` · ${[...countries].join(', ')}`}
+                        {countries.length > 0 && ` · ${countries.map(countryName).join(', ')}`}
                       </p>
                       <div className="mt-4">
                         <Countdown start={trip.start_date} end={trip.end_date} size="sm" />

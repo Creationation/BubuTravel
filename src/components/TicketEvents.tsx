@@ -4,6 +4,7 @@ import type { Ticket } from '../lib/tickets'
 import { shortDate, todayIso } from '../lib/tripDates'
 import { useI18n } from '../i18n/I18nContext'
 import { useTicketViewer } from './TicketsSheet'
+import { useTx } from '../context/TranslationContext'
 
 /**
  * Billets et reservations, avec toutes leurs informations (reference,
@@ -11,6 +12,7 @@ import { useTicketViewer } from './TicketsSheet'
  */
 export default function TicketEvents() {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const [list, setList] = useState<Ticket[] | null>(null)
   const viewer = useTicketViewer()
 
@@ -30,11 +32,11 @@ export default function TicketEvents() {
           const range = tk.from === tk.to ? shortDate(tk.from, locale, true) : `${shortDate(tk.from, locale)} → ${shortDate(tk.to, locale)}`
           return (
             <li key={tk.id} className={`rounded-[22px] border border-line bg-surface p-4 shadow-[var(--shadow-sm)] ${tk.to < today ? 'opacity-60' : ''}`}>
-              <p className="text-[15.5px] font-extrabold leading-snug">{tk.title}</p>
+              <p className="text-[15.5px] font-extrabold leading-snug">{tx(tk.title)}</p>
               <p className="num mt-0.5 text-[12.5px] capitalize text-text-muted">{range}</p>
               {tk.holder && <p className="text-[12.5px] text-text-muted">👤 {tk.holder}</p>}
               {tk.number && <p className="num font-mono text-[12.5px] text-text-muted">{tk.number}</p>}
-              {tk.notes && <p className="mt-2 whitespace-pre-line text-[13px] leading-snug text-text-soft">{tk.notes}</p>}
+              {tk.notes && <p className="mt-2 whitespace-pre-line text-[13px] leading-snug text-text-soft">{tx(tk.notes)}</p>}
               <div className="mt-3 flex flex-wrap gap-2">
                 {tk.files.length > 0 && (
                   <button onClick={() => void viewer.open(tk)} className="btn btn-accent btn-xs">

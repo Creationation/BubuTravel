@@ -12,6 +12,7 @@ import { useScope } from '../../context/TripScope'
 import { useState } from 'react'
 import QuickBar from '../QuickBar'
 import TripCheck from './TripCheck'
+import { useTx } from '../../context/TranslationContext'
 
 export type HubTab = 'overview' | 'day' | 'route' | 'todo' | 'docs' | 'cost' | 'vaccines' | 'countries' | 'ideas' | 'assistant' | 'memories'
 
@@ -33,7 +34,10 @@ export default function Overview({
   onOpenShare: () => void
 }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const { places } = usePlaces()
+  const [check, setCheck] = useState(false)
+  const scope = useScope()
   const today = todayIso()
   const now = nowLocalIso()
   const { current, next } = currentAndNext(hub.stops, today)
@@ -87,8 +91,6 @@ export default function Overview({
   }
 
 
-  const [check, setCheck] = useState(false)
-  const scope = useScope()
   const tripPlaces = scope.places(places.filter((p) => p.trip_id === trip.id))
   const imageOf = (p: Place) => p.gallery?.find((u) => !u.includes('idea-frames')) || p.image_url || p.gallery?.[0] || null
   // Photo d'une etape : le plus beau lieu de la ville (paysage, monument)
@@ -206,7 +208,7 @@ export default function Overview({
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--halo)] text-accent">
                         <TodoKindIcon kind={todo.kind} size={15} />
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-[15px]">{todo.title}</span>
+                      <span className="min-w-0 flex-1 truncate text-[15px]">{tx(todo.title)}</span>
                       {day && (
                         <span className={`chip num ${late ? 'chip-bad' : day <= addDaysIso(today, 3) ? 'chip-warn' : ''}`}>
                           {late ? t('hub.late') : inDays === 0 ? shortDate(day, locale) : t('hub.in', { n: inDays ?? 0 })}
@@ -233,7 +235,7 @@ export default function Overview({
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--halo)] text-accent">
                       <DocIcon kind={doc.kind} size={15} />
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-[15px]">{doc.title}</span>
+                    <span className="min-w-0 flex-1 truncate text-[15px]">{tx(doc.title)}</span>
                     <span className="text-text-muted">›</span>
                   </button>
                 </li>

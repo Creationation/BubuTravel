@@ -9,6 +9,7 @@ import { useT } from '../i18n/I18nContext'
 import { errorMessage } from '../lib/errors'
 import { fmtNum } from '../i18n/current'
 import { reverseGeocode } from '../lib/geocode'
+import { useTx } from '../context/TranslationContext'
 
 type Props = {
   onSaved: (track: Track) => void
@@ -38,6 +39,7 @@ function loadFinished(): FinishedTrack | null {
  */
 export default function TrackRecorder({ onSaved }: Props) {
   const t = useT()
+  const tx = useTx()
   const { recording, distanceKm, error, start, pause, resume, discard, finish } = useTracker()
   const { trips } = usePlaces()
   const { user } = useAuth()
@@ -144,7 +146,7 @@ export default function TrackRecorder({ onSaved }: Props) {
             <option value="">{t('track.noTrip')}</option>
             {trips.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.title}
+                {tx(t.title)}
               </option>
             ))}
           </select>

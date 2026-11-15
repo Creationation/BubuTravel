@@ -34,6 +34,7 @@ import type {
 } from '../lib/types'
 import { buildStats } from '../lib/stats'
 import type { Stats } from '../lib/stats'
+import { uniqueCountries } from '../lib/countryName'
 import { useAuth } from './AuthContext'
 import { errorMessage, isMissingTable } from '../lib/errors'
 import { useT } from '../i18n/I18nContext'
@@ -147,7 +148,7 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
   }, [reload])
 
   const value = useMemo<PlacesValue>(() => {
-    const countries = [...new Set(places.map((p) => p.country).filter(Boolean))].sort((a, b) =>
+    const countries = uniqueCountries(places.map((p) => p.country)).sort((a, b) =>
       a.localeCompare(b, 'fr'),
     )
 

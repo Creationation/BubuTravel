@@ -8,6 +8,7 @@ import { formatDuration } from '../lib/geolocation'
 import { errorMessage } from '../lib/errors'
 import { fmtNum } from '../i18n/current'
 import { useI18n } from '../i18n/I18nContext'
+import { useTx } from '../context/TranslationContext'
 
 /**
  * Les parcours, a part du reste : on enregistre un trajet de A a B (a pied,
@@ -17,6 +18,7 @@ import { useI18n } from '../i18n/I18nContext'
  */
 export default function ParcoursPage() {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const { tracks, pushTrack, removeTrack, trips } = usePlaces()
   const { recording } = useTracker()
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -95,10 +97,10 @@ export default function ParcoursPage() {
                   return (
                     <li key={x.id} className={`rounded-[20px] border bg-surface p-3.5 transition-colors ${active ? 'border-accent bg-[var(--halo)]' : 'border-line'}`}>
                       <button onClick={() => setSelectedId(active ? null : x.id)} className="block w-full text-left">
-                        <span className="block truncate text-[15px] font-extrabold">{x.name}</span>
+                        <span className="block truncate text-[15px] font-extrabold">{tx(x.name)}</span>
                         <span className="num mt-0.5 block text-[12px] text-text-muted">
                           {x.started_at ? new Date(x.started_at).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}
-                          {trip ? ` · ${trip.title}` : ''}
+                          {trip ? ` · ${tx(trip.title)}` : ''}
                         </span>
                         <span className="mt-2 flex gap-2">
                           <span className="chip num">{fmtNum(x.distance_km, 2)} km</span>

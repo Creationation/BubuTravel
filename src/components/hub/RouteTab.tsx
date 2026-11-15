@@ -35,6 +35,7 @@ import EditButton from '../EditButton'
 import { useScope } from '../../context/TripScope'
 import RouteSheet from '../RouteSheet'
 import type { RoutePoint } from '../RouteSheet'
+import { useTx } from '../../context/TranslationContext'
 
 /**
  * L'itineraire : une carte avec le trace des etapes, puis la frise verticale
@@ -52,6 +53,7 @@ export default function RouteTab({
   onOpenAssistant: () => void
 }) {
   const { t, locale, lang } = useI18n()
+  const tx = useTx()
   const navigate = useNavigate()
   const { places, reload: reloadPlaces } = usePlaces()
   const [sightBusy, setSightBusy] = useState<string | null>(null)
@@ -63,7 +65,7 @@ export default function RouteTab({
 
   const located = stops.filter((s) => s.lat != null && s.lng != null)
   const routeLine = located.length > 1
-    ? [{ id: 'route', name: trip.title, points: located.map((s, i) => ({ t: i, lat: s.lat!, lng: s.lng! })) }]
+    ? [{ id: 'route', name: tx(trip.title), points: located.map((s, i) => ({ t: i, lat: s.lat!, lng: s.lng! })) }]
     : []
 
   const [dirTo, setDirTo] = useState<RoutePoint | null>(null)
@@ -202,7 +204,7 @@ export default function RouteTab({
                   total={stops.length}
                   isNow={Boolean(isNow)}
                   onEdit={() => setEditing(stop.id)}
-                  onMove={(d) => void hub.moveStop(i, d)}
+                  onMove={(d) => void hub.moveStop(stop.id, d, stops.map((s) => s.id))}
                 />
 
                 {(stop.transport_mode || stop.transport_departs) && (
@@ -368,7 +370,7 @@ export default function RouteTab({
           onOpen={(id) => navigate(`/carte?lieu=${id}`)}
         />
         {stop.notes && (
-          <ClampText text={stop.notes} lines={4} className="mt-4 text-[14px] leading-relaxed text-text-soft" />
+          <ClampText text={tx(stop.notes)} lines={4} className="mt-4 text-[14px] leading-relaxed text-text-soft" />
         )}
       </article>
     )
@@ -390,7 +392,7 @@ export default function RouteTab({
             {stop.transport_departs && shortDateTime(stop.transport_departs, locale)}
             {stop.transport_arrives && `  →  ${shortDateTime(stop.transport_arrives, locale)}`}
           </p>
-          {stop.transport_details && <p className="truncate text-text-soft">{stop.transport_details}</p>}
+          {stop.transport_details && <p className="truncate text-text-soft">{tx(stop.transport_details)}</p>}
         </div>
         {stop.transport_ref && <span className="chip num">{stop.transport_ref}</span>}
       </div>

@@ -6,9 +6,11 @@ import type { Track } from '../lib/types'
 import { errorMessage } from '../lib/errors'
 import { useI18n } from '../i18n/I18nContext'
 import { fmtNum } from '../i18n/current'
+import { useTx } from '../context/TranslationContext'
 
 export default function TrackSidebar({ track, onClose }: { track: Track; onClose: () => void }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const { trips, removeTrack } = usePlaces()
   const [name, setName] = useState(track.name)
   const [tripId, setTripId] = useState(track.trip_id ?? '')
@@ -59,7 +61,7 @@ export default function TrackSidebar({ track, onClose }: { track: Track; onClose
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="eyebrow">{t('trips.tracks')}</p>
-            <h2 className="display-sm mt-2 truncate text-3xl">{track.name}</h2>
+            <h2 className="display-sm mt-2 truncate text-3xl">{tx(track.name)}</h2>
           </div>
           <button onClick={onClose} className="btn btn-icon btn-quiet" aria-label={t('common.close')}>
             ✕
@@ -97,7 +99,7 @@ export default function TrackSidebar({ track, onClose }: { track: Track; onClose
             <option value="">{t('track.noTrip')}</option>
             {trips.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.title}
+                {tx(t.title)}
               </option>
             ))}
           </select>

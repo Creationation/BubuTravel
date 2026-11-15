@@ -15,6 +15,7 @@ import ClampText from './ClampText'
 import { askReview } from './ReviewSheet'
 import { countryName, categoryLabel } from '../lib/countryName'
 import { placeName } from '../lib/discover'
+import { useTx } from '../context/TranslationContext'
 import { PencilIcon } from './hub/icons'
 
 type Props = {
@@ -26,6 +27,7 @@ type Props = {
 
 export default function PlaceSidebar({ place, onClose, onBack }: Props) {
   const t = useT()
+  const tx = useTx()
   const { user } = useAuth()
   const { remove, edit, trips, categories, categoryOf, bumpPhotoCount } = usePlaces()
   const [photos, setPhotos] = useState<Photo[]>([])
@@ -164,7 +166,7 @@ export default function PlaceSidebar({ place, onClose, onBack }: Props) {
 
   async function onDeletePlace() {
     setBusy(true)
-    const done = await fb.confirmDelete({ title: t('fb.delActTitle'), subject: place.name, message: t('fb.delActMsg'), done: t('fb.actDeleted'), run: () => remove(place) })
+    const done = await fb.confirmDelete({ title: t('fb.delActTitle'), subject: placeName(place), message: t('fb.delActMsg'), done: t('fb.actDeleted'), run: () => remove(place) })
     if (done) onClose()
     else setBusy(false)
   }
@@ -426,7 +428,7 @@ export default function PlaceSidebar({ place, onClose, onBack }: Props) {
               <option value="">{t('place.standalone')}</option>
               {trips.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.title}
+                  {tx(t.title)}
                 </option>
               ))}
             </select>
@@ -442,7 +444,7 @@ export default function PlaceSidebar({ place, onClose, onBack }: Props) {
         <section className={editing ? 'hidden' : ''}>
           <p className="label">{t('common.notes')}</p>
           {place.notes?.trim() ? (
-            <ClampText text={place.notes.trim()} lines={4} className="text-[14px] leading-relaxed text-text-soft" />
+            <ClampText text={tx(place.notes.trim())} lines={4} className="text-[14px] leading-relaxed text-text-soft" />
           ) : (
             <p className="text-[14px] text-text-muted">{t('place.noNote')}</p>
           )}

@@ -5,6 +5,7 @@ import { useTracker } from '../context/TrackerContext'
 import { reverseGeocode } from '../lib/geocode'
 import { GeoError, currentPosition } from '../lib/geolocation'
 import type { Place } from '../lib/types'
+import { placeName } from '../lib/discover'
 import AppShell from '../components/AppShell'
 import MapCanvas from '../components/MapCanvas'
 import TripStopsLayer, { useCurrentTripStops } from '../components/TripStopsLayer'
@@ -204,7 +205,7 @@ export default function MapPage() {
         id: p.id,
         lat: p.lat,
         lng: p.lng,
-        name: p.name,
+        name: placeName(p),
         country: p.country,
         wish: p.status === 'wishlist',
       })),
@@ -284,7 +285,7 @@ export default function MapPage() {
               focus={focus}
             >
               <CountriesLayer
-                places={places}
+                places={filtered}
                 mode={filter.status}
                 extraCountries={tripStops.stops.map((s) => s.country ?? '').filter(Boolean)}
                 interactive={!picking}

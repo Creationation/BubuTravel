@@ -10,6 +10,8 @@ import Reveal from '../components/Reveal'
 import EventForm from '../components/EventForm'
 import { useI18n, useT } from '../i18n/I18nContext'
 import { categoryLabel } from '../lib/countryName'
+import { useTx } from '../context/TranslationContext'
+import { placeName as placeLabel } from '../lib/discover'
 import EditButton from '../components/EditButton'
 import TicketEvents from '../components/TicketEvents'
 
@@ -34,6 +36,10 @@ export default function EventsPage() {
   }, [events, now])
 
   const placeById = useMemo(() => new Map(places.map((p) => [p.id, p])), [places])
+  const nameOf = (id: string) => {
+    const p = placeById.get(id)
+    return p ? placeLabel(p) : null
+  }
   const tripById = useMemo(() => new Map(trips.map((t) => [t.id, t])), [trips])
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
 
@@ -92,7 +98,7 @@ export default function EventsPage() {
                       now={now}
                       delay={i * 50}
                       placeName={
-                        event.place_id ? (placeById.get(event.place_id)?.name ?? null) : null
+                        event.place_id ? nameOf(event.place_id) : null
                       }
                       tripTitle={event.trip_id ? (tripById.get(event.trip_id)?.title ?? null) : null}
                       category={event.category_id ? (catById.get(event.category_id) ?? null) : null}
@@ -124,7 +130,7 @@ export default function EventsPage() {
                       now={now}
                       delay={i * 40}
                       placeName={
-                        event.place_id ? (placeById.get(event.place_id)?.name ?? null) : null
+                        event.place_id ? nameOf(event.place_id) : null
                       }
                       tripTitle={event.trip_id ? (tripById.get(event.trip_id)?.title ?? null) : null}
                       category={event.category_id ? (catById.get(event.category_id) ?? null) : null}
@@ -171,6 +177,7 @@ function EventCard({
   onDelete: () => void
 }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const next = nextOccurrence(event, now)
   const repeat = RECURRENCES.find((r) => r.value === event.recurrence)
 
@@ -180,7 +187,7 @@ function EventCard({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              {event.kind && <span className="eyebrow mb-0">{event.kind}</span>}
+              {event.kind && <span className="eyebrow mb-0">{tx(event.kind)}</span>}
               {category && (
                 <span
                   className="rounded-full px-2 py-0.5 text-[11px]"
@@ -194,7 +201,7 @@ function EventCard({
               )}
             </div>
 
-            <h3 className="display-sm mt-2 text-2xl">{event.title}</h3>
+            <h3 className="display-sm mt-2 text-2xl">{tx(event.title)}</h3>
 
             <p className="mt-1.5 text-[13px] text-text-soft">
               {formatEventDate(event, locale, next)}
@@ -202,12 +209,12 @@ function EventCard({
 
             <p className="mt-1 text-[13px] text-text-muted">
               {placeName ?? event.venue ?? t('events.noPlace')}
-              {tripTitle && ` · ${tripTitle}`}
+              {tripTitle && ` · ${tx(tripTitle)}`}
             </p>
 
             {event.description && (
               <p className="mt-3 whitespace-pre-wrap text-[14px] leading-relaxed text-text-soft">
-                {event.description}
+                {tx(event.description)}
               </p>
             )}
 
@@ -226,7 +233,7 @@ function EventCard({
             </div>
 
             {event.booking_note && (
-              <p className="notice mt-3">{event.booking_note}</p>
+              <p className="notice mt-3">{tx(event.booking_note)}</p>
             )}
           </div>
 

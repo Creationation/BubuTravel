@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { usePlaces } from '../../context/PlacesContext'
 import { useScope } from '../../context/TripScope'
+import { useTx } from '../../context/TranslationContext'
+import { countryName } from '../../lib/countryName'
 import { isStay } from '../../lib/schedule'
 import { detectGaps } from '../../lib/gaps'
 import { clearDayDone, fetchDayStatus, setDayDone, watchDayStatus } from '../../lib/dayStatus'
@@ -66,6 +68,7 @@ export default function AgendaSheet({
   const { t, locale } = useI18n()
   const { places: allPlaces } = usePlaces()
   const scope = useScope()
+  const tx = useTx()
   const places = useMemo(() => scope.places(allPlaces), [allPlaces, scope])
   const [openId, setOpenId] = useState<string | null>(null)
   const [detail, setDetail] = useState<Entry | null>(null)
@@ -169,20 +172,27 @@ export default function AgendaSheet({
       add(s.leave_date, { key: `l${s.id}`, time: '23:00', icon: '🧳', title: t('agenda.leave', { name: s.name }), kind: 'leave', stop: s })
       if (s.transport_departs) {
         const [d, h = '00:00'] = s.transport_departs.split('T')
-        add(d, { key: `t${s.id}`, time: h.slice(0, 5), icon: '🚆', title: s.transport_details || t('agenda.transport'), sub: s.transport_ref ?? undefined, kind: 'transport', stop: s })
+        add(d, { key: `t${s.id}`, time: h.slice(0, 5), icon: '🚆', title: tx(s.transport_details) || t('agenda.transport'), sub: s.transport_ref ?? undefined, kind: 'transport', stop: s })
       }
     }
     for (const p of places) {
       if (p.trip_id !== trip.id || !p.visit_date || isStay(p)) continue
       add(p.visit_date, { key: `p${p.id}`, time: p.plan_time ?? '12:00', icon: '🎯', title: placeName(p), sub: p.city ?? undefined, kind: 'place', placeId: p.id })
     }
+    // Billets : seulement ceux qui tombent pendant ce voyage (et dans le pays affiche)
+    const tripFrom = scope.range?.from ?? trip.start_date
+    const tripTo = scope.range?.to ?? trip.end_date
     for (const tk of tickets) {
-      for (const d of eachTicketDay(tk)) add(d, { key: `tk${tk.id}${d}`, time: '10:00', icon: '🎟️', title: tk.title, sub: tk.from === tk.to ? undefined : `${shortDate(tk.from, locale)} → ${shortDate(tk.to, locale)}`, kind: 'ticket', ticket: tk })
+      for (const d of eachTicketDay(tk)) {
+        if (tripFrom && tripTo && (d < tripFrom || d > tripTo)) continue
+        if (scope.days && !scope.onDay(d)) continue
+        add(d, { key: `tk${tk.id}${d}`, time: '10:00', icon: '🎟️', title: tx(tk.title), sub: tk.from === tk.to ? undefined : `${shortDate(tk.from, locale)} → ${shortDate(tk.to, locale)}`, kind: 'ticket', ticket: tk })
+      }
     }
     for (const todo of hub.todos) {
       if (todo.done || !todo.due_at) continue
       if (scope.country && todo.country && !scope.isIn(todo.country)) continue
-      add(todo.due_at.slice(0, 10), { key: `d${todo.id}`, time: todo.has_time ? todo.due_at.slice(11, 16) : '08:00', icon: '✅', title: todo.title, kind: 'todo', todo })
+      add(todo.due_at.slice(0, 10), { key: `d${todo.id}`, time: todo.has_time ? todo.due_at.slice(11, 16) : '08:00', icon: '✅', title: tx(todo.title), kind: 'todo', todo })
     }
     // Chaque jour a venir : ce qui manque, ligne par ligne (destination, logement, transport, activite)
     const from = scope.range?.from ?? trip.start_date
@@ -193,7 +203,7 @@ export default function AgendaSheet({
       const gaps = detectGaps(scoped, hub.stops, places, hub.docs)
       for (let d = from < now ? now : from, n = 0; d <= to && n < 400; d = addDaysIso(d, 1), n++) {
         if (d in doneDays) {
-          add(d, { key: `done${d}`, time: '23:30', icon: '✅', title: t('agenda.dayDone'), sub: doneDays[d] || undefined, kind: 'done' })
+          add(d, { key: `done${d}`, time: '23:30', icon: '✅', title: t('agenda.dayDone'), sub: tx(doneDays[d]) || undefined, kind: 'done' })
           continue
         }
         const miss: Missing[] = []
@@ -211,7 +221,7 @@ export default function AgendaSheet({
       }
     }
     return [...map.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, items]) => ({ day, items: items.sort((x, y) => x.time.localeCompare(y.time)) }))
-  }, [hub.stops, hub.todos, hub.docs, places, trip, t, scope, tickets, locale, doneDays])
+  }, [hub.stops, hub.todos, hub.docs, places, trip, t, tx, scope, tickets, locale, doneDays])
 
   const today = todayIso()
 
@@ -243,8 +253,8 @@ export default function AgendaSheet({
             <div className="min-w-0">
               <p className="truncate text-[1.2rem] font-extrabold">📅 {t('agenda.title')}</p>
               <p className="truncate text-[12px] text-text-muted">
-                {trip.title}
-                {scope.country ? ` · ${scope.country}` : ''}
+                {tx(trip.title)}
+                {scope.country ? ` · ${countryName(scope.country)}` : ''}
               </p>
             </div>
             <button onClick={onClose} className="btn btn-quiet btn-xs shrink-0">
@@ -423,6 +433,7 @@ function EntryDetail({
   onClose: () => void
 }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const [route, setRoute] = useState<RoutePoint | null>(null)
   const [error, setError] = useState<string | null>(null)
   const s = entry.stop ? (hub.stops.find((x) => x.id === entry.stop!.id) ?? entry.stop) : undefined
@@ -485,7 +496,7 @@ function EntryDetail({
           {/* Trajet */}
           {s && entry.kind === 'transport' && (
             <div className="rounded-2xl bg-surface-2 p-3.5 text-[13.5px] leading-relaxed">
-              <p className="font-bold">{s.transport_details || t('agenda.transport')}</p>
+              <p className="font-bold">{tx(s.transport_details) || t('agenda.transport')}</p>
               {s.transport_departs && <p className="num text-text-muted">{t('stop.departs')} {s.transport_departs.replace('T', ' ')}</p>}
               {s.transport_arrives && <p className="num text-text-muted">{t('stop.arrives')} {s.transport_arrives.replace('T', ' ')}</p>}
               {s.transport_ref && <p className="num text-text-muted">{t('stop.booking')} {s.transport_ref}</p>}
@@ -495,7 +506,7 @@ function EntryDetail({
           {/* Chose a faire */}
           {todo && (
             <div className="rounded-2xl bg-surface-2 p-3.5 text-[13.5px] leading-relaxed">
-              {todo.notes ? <p className="whitespace-pre-wrap">{todo.notes}</p> : <p className="text-text-muted">{t('agenda.noNotes')}</p>}
+              {todo.notes ? <p className="whitespace-pre-wrap">{tx(todo.notes)}</p> : <p className="text-text-muted">{t('agenda.noNotes')}</p>}
             </div>
           )}
 

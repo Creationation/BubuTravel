@@ -9,13 +9,15 @@ import { plural } from '../lib/stats'
 import Lightbox from '../components/Lightbox'
 import { errorMessage } from '../lib/errors'
 import { useT } from '../i18n/I18nContext'
-import { countryName } from '../lib/countryName'
+import { countryName, sameCountryName } from '../lib/countryName'
 import { placeName } from '../lib/discover'
+import { useTx } from '../context/TranslationContext'
 
 type Filter = { kind: 'all' } | { kind: 'country'; value: string } | { kind: 'trip'; value: string }
 
 export default function GalleryPage() {
   const t = useT()
+  const tx = useTx()
   const { user } = useAuth()
   const { places, trips, countries } = usePlaces()
   const [photos, setPhotos] = useState<Photo[]>([])
@@ -49,7 +51,7 @@ export default function GalleryPage() {
     return photos.filter((photo) => {
       const place = placeById.get(photo.place_id)
       if (!place) return filter.kind === 'all'
-      if (filter.kind === 'country') return place.country === filter.value
+      if (filter.kind === 'country') return sameCountryName(place.country, filter.value)
       if (filter.kind === 'trip') return place.trip_id === filter.value
       return true
     })
@@ -95,7 +97,7 @@ export default function GalleryPage() {
                 filter.kind === 'trip' && filter.value === trip.id ? 'pill-active' : ''
               }`}
             >
-              {trip.title}
+              {tx(trip.title)}
             </button>
           ))}
         </Reveal>
@@ -137,7 +139,7 @@ export default function GalleryPage() {
                     {place && (
                       <span className="absolute inset-x-0 bottom-0 translate-y-full bg-gradient-to-t from-bg-deep/90 to-transparent px-3 py-2.5 text-left text-[12px] text-text transition-transform duration-300 group-hover:translate-y-0">
                         <span className="block truncate font-medium">{placeName(place)}</span>
-                        <span className="block truncate text-text-muted">{place.country}</span>
+                        <span className="block truncate text-text-muted">{countryName(place.country)}</span>
                       </span>
                     )}
                   </button>

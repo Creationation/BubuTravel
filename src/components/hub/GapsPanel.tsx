@@ -14,6 +14,7 @@ import type { Key } from '../../i18n/fr'
 import AiGauge from '../AiGauge'
 import Portal from '../Portal'
 import { useScope } from '../../context/TripScope'
+import { useTx } from '../../context/TranslationContext'
 
 export type Option = {
   title: string
@@ -106,6 +107,7 @@ export default function GapsPanel({ trip, hub }: { trip: Trip; hub: TripHub }) {
 
 export function GapSearch({ trip, hub, gap, onClose, autoLaunch = false }: { trip: Trip; hub: TripHub; gap: Gap; onClose: () => void; autoLaunch?: boolean }) {
   const { t, lang, locale } = useI18n()
+  const tx = useTx()
   const { queue, jobs } = useAiJobs()
   const { add } = usePlaces()
   const [budget, setBudget] = useState(trip.budget ? '' : '')
@@ -220,12 +222,12 @@ export function GapSearch({ trip, hub, gap, onClose, autoLaunch = false }: { tri
               )}
             </div>
 
-            {(error || failed) && <p className="notice notice-bad">{error ?? failed?.error}</p>}
+            {(error || failed) && <p className="notice notice-bad">{error ?? tx(failed?.error)}</p>}
 
             {/* Resultats */}
             {result && (
               <div className="space-y-3">
-                <p className="text-[13.5px] leading-snug text-text-soft">{result.summary}</p>
+                <p className="text-[13.5px] leading-snug text-text-soft">{tx(result.summary)}</p>
                 {result.options.length > 0 && !applied.size && (
                   <button onClick={() => void apply(result.options[0], 0)} disabled={busy !== null} className="btn btn-accent w-full">
                     ✨ {t('gap.takeFirst')}
@@ -237,17 +239,17 @@ export function GapSearch({ trip, hub, gap, onClose, autoLaunch = false }: { tri
                     <li key={i} className="rounded-[22px] border border-line bg-surface p-4 shadow-[var(--shadow-sm)]">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-[15.5px] font-extrabold leading-snug">{o.title}</p>
-                          {o.area && <p className="text-[12.5px] text-text-muted">{o.area}</p>}
+                          <p className="text-[15.5px] font-extrabold leading-snug">{tx(o.title)}</p>
+                          {o.area && <p className="text-[12.5px] text-text-muted">{tx(o.area)}</p>}
                         </div>
-                        {o.price_text && <span className="chip chip-accent num shrink-0">{o.price_text}</span>}
+                        {o.price_text && <span className="chip chip-accent num shrink-0">{tx(o.price_text)}</span>}
                       </div>
-                      <p className="mt-2 text-[13.5px] leading-snug">{o.why}</p>
-                      {o.detail && <p className="mt-1 text-[12.5px] text-text-muted">{o.detail}</p>}
+                      <p className="mt-2 text-[13.5px] leading-snug">{tx(o.why)}</p>
+                      {o.detail && <p className="mt-1 text-[12.5px] text-text-muted">{tx(o.detail)}</p>}
                       {(o.pros?.length > 0 || o.cons?.length > 0) && (
                         <ul className="mt-2 space-y-0.5 text-[12.5px]">
-                          {o.pros.map((p) => <li key={p}>👍 {p}</li>)}
-                          {o.cons.map((p) => <li key={p} className="text-text-muted">⚠️ {p}</li>)}
+                          {o.pros.map((p) => <li key={p}>👍 {tx(p)}</li>)}
+                          {o.cons.map((p) => <li key={p} className="text-text-muted">⚠️ {tx(p)}</li>)}
                         </ul>
                       )}
                       <div className="mt-3 flex flex-wrap gap-2">

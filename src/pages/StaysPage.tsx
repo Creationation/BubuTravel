@@ -3,9 +3,12 @@ import { Link } from 'react-router-dom'
 import AppShell from '../components/AppShell'
 import RouteSheet from '../components/RouteSheet'
 import type { RoutePoint } from '../components/RouteSheet'
-import { HostCards } from '../components/hub/HostContacts'
-import { PencilIcon } from '../components/hub/icons'
+import { HostCards, StayScan } from '../components/hub/HostContacts'
+import { PencilIcon, TrashIcon } from '../components/hub/icons'
 import { usePlaces } from '../context/PlacesContext'
+import { useAiJobs } from '../context/AiJobsContext'
+import { useFeedback } from '../context/FeedbackContext'
+import { useTx } from '../context/TranslationContext'
 import { flagOf } from '../lib/countries'
 import { countryCode, countryName } from '../lib/countryName'
 import { errorMessage } from '../lib/errors'
@@ -26,6 +29,9 @@ const nights = (s: TripStop) =>
 export default function StaysPage() {
   const { t, locale } = useI18n()
   const { trips } = usePlaces()
+  const { jobs } = useAiJobs()
+  const fb = useFeedback()
+  const tx = useTx()
   const [stops, setStops] = useState<TripStop[]>([])
   const [docs, setDocs] = useState<TripDocument[]>([])
   const [loading, setLoading] = useState(true)
@@ -72,6 +78,30 @@ export default function StaysPage() {
     setStops((list) => list.map((x) => (x.id === s.id ? { ...x, hosts: next } : x)))
   }
 
+  async function patchStay(s: TripStop, patch: Pick<TripStop, 'stay_name' | 'stay_address' | 'stay_ref' | 'stay_url' | 'hosts'>) {
+    await updateStop(s.id, patch)
+    setStops((list) => list.map((x) => (x.id === s.id ? { ...x, ...patch } : x)))
+  }
+
+  /** Efface l'hebergement de l'etape (l'etape reste), avec « Annuler » quelques secondes. */
+  function removeStay(s: TripStop) {
+    const before = { stay_name: s.stay_name, stay_address: s.stay_address, stay_ref: s.stay_ref, stay_url: s.stay_url, hosts: s.hosts ?? [] }
+    void fb.confirmDelete({
+      title: t('stays.deleteTitle'),
+      subject: s.stay_name || (s.hosts ?? []).find((h) => h.stay)?.stay || s.name,
+      message: t('stays.deleteMsg'),
+      done: t('stays.deleted'),
+      run: () => patchStay(s, { stay_name: null, stay_address: null, stay_ref: null, stay_url: null, hosts: [] }),
+      undo: () => patchStay(s, before),
+    })
+  }
+
+  // L'IA a fini de lire des captures ou de chercher un hote : on relit les etapes
+  const doneKey = jobs.filter((j) => (j.kind === 'stay_scan' || j.kind === 'host_search') && j.status === 'ready').map((j) => j.id).join(',')
+  useEffect(() => {
+    if (doneKey) void load()
+  }, [doneKey, load])
+
   return (
     <AppShell>
       <div className="mx-auto w-full max-w-3xl px-5 pb-28 sm:px-8">
@@ -92,7 +122,7 @@ export default function StaysPage() {
             </button>
             {trips.map((tr) => (
               <button key={tr.id} onClick={() => { setTripId(tr.id); setCountry(null) }} className={`pill shrink-0 ${tripId === tr.id ? 'pill-active' : ''}`}>
-                ✈️ {tr.title}
+                ✈️ {tx(tr.title)}
               </button>
             ))}
           </div>
@@ -131,7 +161,7 @@ export default function StaysPage() {
                     <p className="text-[13px] text-text-muted">
                       {s.country ? `${flagOf(s.country)} ` : ''}
                       {s.name}
-                      {tripId === null && trips.length > 1 && tr ? ` · ${tr.title}` : ''}
+                      {tripId === null && trips.length > 1 && tr ? ` · ${tx(tr.title)}` : ''}
                     </p>
                     <p className="num mt-1 text-[13px] font-semibold">
                       {[s.arrive_date, s.leave_date].filter(Boolean).map((d) => shortDate(d!, locale)).join(' → ')}
@@ -141,6 +171,9 @@ export default function StaysPage() {
                   <Link to={`/voyages/${s.trip_id}?onglet=route`} aria-label={t('common.edit')} title={t('common.edit')} className="btn btn-icon btn-quiet shrink-0">
                     <PencilIcon size={16} />
                   </Link>
+                  <button onClick={() => removeStay(s)} aria-label={t('stays.delete')} title={t('stays.delete')} className="btn btn-icon btn-quiet shrink-0 !text-[#b4533f]">
+                    <TrashIcon size={16} />
+                  </button>
                 </div>
 
                 {s.stay_address && <p className="mt-3 text-[13.5px] text-text-soft">📍 {s.stay_address}</p>}
@@ -173,12 +206,18 @@ export default function StaysPage() {
                       }}
                       className="btn btn-xs"
                     >
-                      📄 {d.title.slice(0, 28)}
+                      📄 {tx(d.title).slice(0, 28)}
                     </button>
                   ))}
                 </div>
 
                 <HostCards hosts={s.hosts} stop={s} onSave={(next) => saveHosts(s, next)} />
+                {/* Pas encore d'hote nomme : les captures de la reservation le creent */}
+                {!(s.hosts ?? []).some((h) => h.stay || h.name || h.phone || h.email) && (
+                  <div className="mt-3">
+                    <StayScan stop={s} index={null} stay={s.stay_name ?? ''} />
+                  </div>
+                )}
               </li>
             )
           })}
@@ -189,7 +228,7 @@ export default function StaysPage() {
             <p className="mb-2.5 text-[13px] font-extrabold uppercase tracking-[0.1em] text-[#b4533f]">⚠️ {t('stays.missing', { n: missing.length })}</p>
             <ul className="space-y-2">
               {missing.map((s) => (
-                <li key={s.id}>
+                <li key={s.id} className="space-y-1.5">
                   <Link to={`/voyages/${s.trip_id}?onglet=route`} className="flex items-center gap-3 rounded-2xl border border-dashed border-[#b4533f]/50 bg-surface px-3.5 py-3 active:scale-[0.98]">
                     <span className="text-2xl">🛏️</span>
                     <span className="min-w-0 flex-1">
@@ -200,6 +239,8 @@ export default function StaysPage() {
                     </span>
                     <span className="text-[12px] font-bold text-accent">{t('stays.find')} ›</span>
                   </Link>
+                  {/* Deja reserve ? Les captures de la reservation remplissent tout */}
+                  <StayScan stop={s} index={null} stay="" compact />
                 </li>
               ))}
             </ul>

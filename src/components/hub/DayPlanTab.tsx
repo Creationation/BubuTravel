@@ -12,6 +12,7 @@ import AiGauge from '../AiGauge'
 import PlaceSheet from '../PlaceSheet'
 import Portal from '../Portal'
 import { useScope } from '../../context/TripScope'
+import { useTx } from '../../context/TranslationContext'
 
 const GAP = 15 // minutes de trajet entre deux activites
 const QUICK = ['day.ai.relax', 'day.ai.route', 'day.ai.dinner', 'day.ai.later', 'day.ai.rain'] as const
@@ -24,6 +25,7 @@ const QUICK = ['day.ai.relax', 'day.ai.route', 'day.ai.dinner', 'day.ai.later', 
  */
 export default function DayPlanTab({ trip, hub }: { trip: Trip; hub: TripHub }) {
   const { t, locale, lang } = useI18n()
+  const tx = useTx()
   const { places, edit, add, remove } = usePlaces()
   const { queue, jobs } = useAiJobs()
   const [params, setParams] = useSearchParams()
@@ -180,7 +182,7 @@ export default function DayPlanTab({ trip, hub }: { trip: Trip; hub: TripHub }) 
         )}
         {aiResult && aiDone && aiDone.id !== undoJob && !aiRunning && (
           <div className="fade-in rounded-2xl bg-surface p-3 text-[13px] leading-snug">
-            <p>✅ {aiResult.summary}</p>
+            <p>✅ {tx(aiResult.summary)}</p>
             <button onClick={() => void undoAi()} className="btn btn-xs mt-2">
               ↩️ {t('day.ai.undo')}
             </button>

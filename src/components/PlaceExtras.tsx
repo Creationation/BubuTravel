@@ -1,5 +1,6 @@
 import type { Place } from '../lib/types'
 import { useI18n } from '../i18n/I18nContext'
+import { useTx } from '../context/TranslationContext'
 import type { Key } from '../i18n/fr'
 import { currentLocale } from '../i18n/current'
 
@@ -89,6 +90,7 @@ export function Stars({
 /** Resume compact affiche sous le titre d'un lieu. */
 export default function PlaceExtras({ place }: { place: Place }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const level = PRICE_LEVELS.find((p) => p.value === place.price_level)
   const hasPromo = Boolean(place.promo_code || place.promo_note)
   const nothing = !place.rating && !level && place.cost === null && !hasPromo && !place.review
@@ -113,7 +115,7 @@ export default function PlaceExtras({ place }: { place: Place }) {
 
       {place.review && (
         <p className="whitespace-pre-wrap border-l-2 border-line pl-3 text-[14px] italic leading-relaxed text-text-soft">
-          {place.review}
+          {tx(place.review)}
         </p>
       )}
 
@@ -126,7 +128,7 @@ export default function PlaceExtras({ place }: { place: Place }) {
           <p className="eyebrow mb-1.5">
             {promoActive(place) ? t('extras.deal') : t('extras.dealExpired')}
           </p>
-          {place.promo_note && <p className="text-[13px] text-text-soft">{place.promo_note}</p>}
+          {place.promo_note && <p className="text-[13px] text-text-soft">{tx(place.promo_note)}</p>}
           {place.promo_code && (
             <p className="mt-2 font-mono text-[13px] tracking-wider text-accent">
               {place.promo_code}

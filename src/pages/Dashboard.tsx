@@ -10,8 +10,9 @@ import Reveal from '../components/Reveal'
 import TripCover from '../components/TripCover'
 import { useI18n } from '../i18n/I18nContext'
 import CurrentTripCard from '../components/CurrentTripCard'
-import { countryName } from '../lib/countryName'
+import { countryId, countryName } from '../lib/countryName'
 import { placeName } from '../lib/discover'
+import { useTx } from '../context/TranslationContext'
 import { autoCover } from '../lib/discover'
 
 export default function Dashboard() {
@@ -19,6 +20,7 @@ export default function Dashboard() {
   const { places, visited, wishlist, trips, countries, stats, loading, error } = usePlaces()
   const [covers, setCovers] = useState<Record<string, string>>({})
   const { t, locale } = useI18n()
+  const tx = useTx()
 
   const name = profile?.display_name || user?.email?.split('@')[0] || t('common.traveller')
 
@@ -50,9 +52,14 @@ export default function Dashboard() {
 
   const years = useMemo(() => groupByYear(visited), [visited])
   const topCountries = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const p of visited) counts.set(p.country, (counts.get(p.country) ?? 0) + 1)
-    return [...counts.entries()].sort((a, b) => b[1] - a[1])
+    const counts = new Map<string, [string, number]>()
+    for (const p of visited) {
+      const id = countryId(p.country)
+      if (!id) continue
+      const c = counts.get(id)
+      counts.set(id, [c ? c[0] : p.country, (c ? c[1] : 0) + 1])
+    }
+    return [...counts.values()].sort((a, b) => b[1] - a[1])
   }, [visited])
 
   const empty = !loading && places.length === 0
@@ -158,7 +165,7 @@ export default function Dashboard() {
                         )}
                       </div>
                       <div className="p-5">
-                        <h3 className="display-sm text-xl">{trip.title}</h3>
+                        <h3 className="display-sm text-xl">{tx(trip.title)}</h3>
                         <p className="mt-1.5 text-[13px] text-text-muted">
                           {formatRange(trip.start_date, trip.end_date, t, locale)}
                         </p>
@@ -219,7 +226,7 @@ export default function Dashboard() {
                         key={place.id}
                         place={place}
                         cover={covers[place.id]}
-                        tripTitle={trips.find((t) => t.id === place.trip_id)?.title}
+                        tripTitle={tx(trips.find((t) => t.id === place.trip_id)?.title)}
                         delay={Math.min(i * 45, 260)}
                       />
                     ))}

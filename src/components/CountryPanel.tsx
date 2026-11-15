@@ -9,7 +9,8 @@ import { useI18n } from '../i18n/I18nContext'
 import { CheckIcon, PinIcon } from './hub/icons'
 import { askReview } from './ReviewSheet'
 import { countryName } from '../lib/countryName'
-import { FAMILIES, emojiOf, familyOf, imageOf, placeName } from '../lib/discover'
+import { FAMILIES, emojiOf, familyOf, imageOf, pickDetails, placeName } from '../lib/discover'
+import { useTx } from '../context/TranslationContext'
 import type { Family } from '../lib/discover'
 
 type Show = 'todo' | 'done' | 'all'
@@ -29,6 +30,7 @@ export default function CountryPanel({
   onClose: () => void
 }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const { places, edit } = usePlaces()
   const [show, setShow] = useState<Show>('todo')
   const [family, setFamily] = useState<Family | 'all'>('all')
@@ -209,10 +211,10 @@ export default function CountryPanel({
                           <span className={`line-clamp-2 text-[14px] leading-snug ${done ? 'text-text-muted line-through' : 'font-semibold'}`}>
                             {placeName(p)}
                           </span>
-                          {p.details?.kind && <span className="block truncate text-[11px] capitalize text-text-muted">{p.details.kind}</span>}
+                          {p.details?.kind && <span className="block truncate text-[11px] capitalize text-text-muted">{tx(pickDetails(p.details).kind)}</span>}
                           <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-text-muted">
                             {p.visit_date && <span className="chip chip-accent num py-0">{shortDate(p.visit_date, locale)}</span>}
-                            {p.details?.price && <span className="truncate">{p.details.price}</span>}
+                            {p.details?.price && <span className="truncate">{tx(pickDetails(p.details).price)}</span>}
                           </span>
                         </button>
                         <button

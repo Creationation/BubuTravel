@@ -136,11 +136,18 @@ export function useTripHub(tripId: string | undefined) {
         await deleteStop(id)
         setStops((prev) => prev.filter((s) => s.id !== id))
       },
-      /** Echange deux etapes et renumerote d'un bloc, sans trous ni egalites. */
-      async moveStop(index: number, delta: number) {
+      /**
+       * Echange une etape avec sa voisine VISIBLE (`visible` = etapes du pays
+       * affiche) et renumerote d'un bloc, sans trous ni egalites.
+       */
+      async moveStop(id: string, delta: number, visible?: string[]) {
         const ordered = [...stops].sort((a, b) => a.position - b.position)
-        const target = index + delta
-        if (target < 0 || target >= ordered.length) return
+        const seen = visible ? ordered.filter((s) => visible.includes(s.id)) : ordered
+        const at = seen.findIndex((s) => s.id === id)
+        const neighbour = seen[at + delta]
+        if (at < 0 || !neighbour) return
+        const index = ordered.findIndex((s) => s.id === id)
+        const target = ordered.findIndex((s) => s.id === neighbour.id)
         ;[ordered[index], ordered[target]] = [ordered[target], ordered[index]]
         setStops(ordered.map((s, i) => ({ ...s, position: i })))
         for (let i = 0; i < ordered.length; i++) {
@@ -194,7 +201,9 @@ export function useTripHub(tripId: string | undefined) {
 
   const orderedStops = useMemo(() => [...stops].sort((a, b) => a.position - b.position), [stops])
 
-  return { stops: orderedStops, todos, docs, people, loading, error, missingSchema, reload, ...actions }
+  // stops/todos/docs peuvent etre reduits au pays affiche (TripView) ; les
+  // listes completes restent la pour les positions, chevauchements et totaux.
+  return { stops: orderedStops, todos, docs, allStops: orderedStops, allTodos: todos, people, loading, error, missingSchema, reload, ...actions }
 }
 
 export type TripHub = ReturnType<typeof useTripHub>

@@ -15,6 +15,7 @@ import Portal from '../Portal'
 import PlaceSheet from '../PlaceSheet'
 import { ActivityDialog } from './AgendaEditors'
 import { GapSearch } from './GapsPanel'
+import { useTx } from '../../context/TranslationContext'
 
 const photoOf = (p: Place) => p.image_url || p.gallery?.[0] || p.details?.images?.[0] || null
 const kmText = (km: number) => (km < 10 ? km.toFixed(1) : String(Math.round(km)))
@@ -26,6 +27,7 @@ const kmText = (km: number) => (km < 10 ? km.toFixed(1) : String(Math.round(km))
  */
 export default function DayPicker({ trip, hub, day, onFree, onClose }: { trip: Trip; hub: TripHub; day: string; onFree: (day: string) => void; onClose: () => void }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const { places: allPlaces } = usePlaces()
   const scope = useScope()
   const [view, setView] = useState<string | null>(null)
@@ -100,9 +102,9 @@ export default function DayPicker({ trip, hub, day, onFree, onClose }: { trip: T
                         <span className="min-w-0 flex-1 py-2.5 pr-3">
                           <span className="block text-[14.5px] font-extrabold leading-snug">{placeName(p)}</span>
                           <span className="num block truncate text-[12px] text-text-muted">
-                            {[d?.kind, p.city, km != null ? t('pick.km', { n: kmText(km) }) : null].filter(Boolean).join(' · ')}
+                            {[tx(d?.kind), p.city, km != null ? t('pick.km', { n: kmText(km) }) : null].filter(Boolean).join(' · ')}
                           </span>
-                          {d?.summary && <span className="mt-0.5 line-clamp-2 block text-[12.5px] leading-snug text-text-soft">{d.summary}</span>}
+                          {d?.summary && <span className="mt-0.5 line-clamp-2 block text-[12.5px] leading-snug text-text-soft">{tx(d.summary)}</span>}
                         </span>
                       </button>
                     </li>
@@ -138,6 +140,7 @@ export default function DayPicker({ trip, hub, day, onFree, onClose }: { trip: T
 /** Une idee en grand : photo, resume, adresse, et trois choix (ajouter au jour, autre idee autour, fiche complete). */
 function IdeaView({ place, day, trip, hub, origin, onClose, onAdded }: { place: Place; day: string; trip: Trip; hub: TripHub; origin: { lat: number; lng: number } | null; onClose: () => void; onAdded: (again: boolean) => void }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const { edit } = usePlaces()
   const fb = useFeedback()
   const [time, setTime] = useState('')
@@ -176,24 +179,24 @@ function IdeaView({ place, day, trip, hub, origin, onClose, onAdded }: { place: 
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-[1.3rem] font-extrabold leading-tight">{placeName(place)}</p>
-                  <p className="text-[12.5px] text-text-muted">{[d?.kind, place.city, km != null ? t('pick.km', { n: kmText(km) }) : null].filter(Boolean).join(' · ')}</p>
+                  <p className="text-[12.5px] text-text-muted">{[tx(d?.kind), place.city, km != null ? t('pick.km', { n: kmText(km) }) : null].filter(Boolean).join(' · ')}</p>
                 </div>
                 <button onClick={onClose} className="btn btn-quiet btn-xs shrink-0">
                   {t('common.close')}
                 </button>
               </div>
-              {d?.summary ? <p className="text-[14px] leading-relaxed">{d.summary}</p> : place.notes ? <p className="whitespace-pre-line text-[14px] leading-relaxed">{place.notes}</p> : <p className="text-[13px] text-text-muted">{t('pick.noInfo')}</p>}
+              {d?.summary ? <p className="text-[14px] leading-relaxed">{tx(d.summary)}</p> : place.notes ? <p className="whitespace-pre-line text-[14px] leading-relaxed">{tx(place.notes)}</p> : <p className="text-[13px] text-text-muted">{t('pick.noInfo')}</p>}
               <ul className="space-y-1 text-[13px] text-text-soft">
                 {d?.address && <li>📍 {d.address}</li>}
-                {d?.duration && <li>⏱️ {d.duration}</li>}
-                {d?.price && <li>💶 {d.price}</li>}
-                {d?.hours && <li>🕘 {d.hours}</li>}
-                {d?.best_time && <li>🌤️ {d.best_time}</li>}
+                {d?.duration && <li>⏱️ {tx(d.duration)}</li>}
+                {d?.price && <li>💶 {tx(d.price)}</li>}
+                {d?.hours && <li>🕘 {tx(d.hours)}</li>}
+                {d?.best_time && <li>🌤️ {tx(d.best_time)}</li>}
               </ul>
               {d?.tips && d.tips.length > 0 && (
                 <ul className="space-y-0.5 text-[12.5px] text-text-muted">
                   {d.tips.slice(0, 3).map((x) => (
-                    <li key={x}>💡 {x}</li>
+                    <li key={x}>💡 {tx(x)}</li>
                   ))}
                 </ul>
               )}

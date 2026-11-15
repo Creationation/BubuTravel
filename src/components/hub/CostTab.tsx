@@ -8,6 +8,7 @@ import type { Expense, Trip } from '../../lib/types'
 import type { TripHub } from '../../lib/useTripHub'
 import { useI18n } from '../../i18n/I18nContext'
 import EditButton from '../EditButton'
+import { useTx } from '../../context/TranslationContext'
 
 const PALETTE = ['#e2522c', '#ffb020', '#3f8fa3', '#9a6ea8', '#4f7a5e', '#c4653d', '#7f8f7a', '#b1552c']
 
@@ -40,6 +41,7 @@ function smoothPath(pts: [number, number][]): string {
  */
 export default function CostTab({ trip, hub }: { trip: Trip; hub: TripHub }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const { editTrip } = usePlaces()
   const [rows, setRows] = useState<Expense[]>([])
   const [loading, setLoading] = useState(true)
@@ -354,7 +356,7 @@ export default function CostTab({ trip, hub }: { trip: Trip; hub: TripHub }) {
             <h3 className="text-[1.1rem] font-extrabold">{t('cost.where')}</h3>
             {stats.ranking.length > 1 && (
               <p className="mt-1 text-[12.5px] text-text-muted">
-                🔺 {t('cost.most')} <b className="text-text">{stats.ranking[0][0]}</b> · 🔻 {t('cost.least')} <b className="text-text">{stats.ranking[stats.ranking.length - 1][0]}</b>
+                🔺 {t('cost.most')} <b className="text-text">{tx(stats.ranking[0][0])}</b> · 🔻 {t('cost.least')} <b className="text-text">{tx(stats.ranking[stats.ranking.length - 1][0])}</b>
               </p>
             )}
             <ul className="mt-4 space-y-3">
@@ -363,7 +365,7 @@ export default function CostTab({ trip, hub }: { trip: Trip; hub: TripHub }) {
                   <div className="flex items-baseline justify-between gap-2 text-[13.5px]">
                     <span className="min-w-0 truncate font-semibold">
                       <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full align-baseline" style={{ background: PALETTE[i % PALETTE.length] }} />
-                      {cat}
+                      {tx(cat)}
                     </span>
                     <span className="num shrink-0 font-bold">
                       {money(v)} <span className="font-normal text-text-muted">{Math.round((v / stats.total) * 100)} %</span>
@@ -399,10 +401,10 @@ export default function CostTab({ trip, hub }: { trip: Trip; hub: TripHub }) {
               {[...data].reverse().slice(0, 15).map((r) => (
                 <li key={r.id} className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-b-0">
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14px] font-semibold">{r.merchant}</span>
+                    <span className="block truncate text-[14px] font-semibold">{tx(r.merchant)}</span>
                     <span className="block truncate text-[11.5px] text-text-muted">
                       {shortDate(dayOf(r.spent_at), locale)}
-                      {r.category ? ` · ${r.category}` : ''}
+                      {r.category ? ` · ${tx(r.category)}` : ''}
                       {stats.people.size > 1 ? ` · ${nameOf(r.user_id)}` : ''}
                     </span>
                   </span>

@@ -29,6 +29,7 @@ import AiDock from './components/AiDock'
 import ExpensesPage from './pages/ExpensesPage'
 import ParcoursPage from './pages/ParcoursPage'
 import StaysPage from './pages/StaysPage'
+import { TranslationProvider } from './context/TranslationContext'
 
 function Protected({ children }: { children: ReactNode }) {
   const { session, loading } = useAuth()
@@ -63,6 +64,7 @@ export default function App() {
           <I18nProvider>
             {/* L'invite de mise a jour traduit, elle doit vivre sous I18nProvider */}
             <FeedbackProvider>
+            <TranslationProvider>
             <UpdatePrompt />
             <Greeting />
             <Routes>
@@ -186,6 +188,7 @@ export default function App() {
             />
             <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            </TranslationProvider>
             </FeedbackProvider>
           </I18nProvider>
         </AuthProvider>

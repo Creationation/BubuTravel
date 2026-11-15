@@ -9,6 +9,7 @@ import { useI18n } from '../../i18n/I18nContext'
 import type { Key } from '../../i18n/fr'
 import { CloudOffIcon, DocIcon, PlusIcon, ShieldIcon, TrashIcon } from './icons'
 import EditButton from '../EditButton'
+import { useTx } from '../../context/TranslationContext'
 
 export const DOC_KINDS: DocKind[] = [
   'passport',
@@ -146,6 +147,7 @@ function DocCard({
   onError: (e: string) => void
 }) {
   const { t, locale } = useI18n()
+  const tx = useTx()
   const [confirm, setConfirm] = useState(false)
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -175,7 +177,7 @@ function DocCard({
           <DocIcon kind={doc.kind} size={18} />
         </span>
         <div className="min-w-0 flex-1">
-          <h4 className="truncate text-[15px] font-semibold">{doc.title}</h4>
+          <h4 className="truncate text-[15px] font-semibold">{tx(doc.title)}</h4>
           <p className="truncate text-[12px] text-text-muted">
             {[doc.holder, doc.doc_date && shortDate(doc.doc_date, locale)].filter(Boolean).join(' · ')}
           </p>
@@ -203,7 +205,7 @@ function DocCard({
           {t('doc.validUntil')} <span className="num text-text-soft">{shortDate(doc.valid_until, locale)}</span>
         </p>
       )}
-      {doc.notes && <ClampText text={doc.notes} lines={3} className="mt-2 text-[13px] text-text-soft" />}
+      {doc.notes && <ClampText text={tx(doc.notes)} lines={3} className="mt-2 text-[13px] text-text-soft" />}
 
       <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-4">
         {(doc.path || offline) && (

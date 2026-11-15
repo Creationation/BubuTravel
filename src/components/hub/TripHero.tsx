@@ -9,6 +9,8 @@ import type { Place, Trip } from '../../lib/types'
 import type { TripHub } from '../../lib/useTripHub'
 import { useI18n } from '../../i18n/I18nContext'
 import { CalendarIcon, ShareIcon, SparkIcon } from './icons'
+import { uniqueCountries } from '../../lib/countryName'
+import { useTx } from '../../context/TranslationContext'
 
 /**
  * En-tete du voyage, facon app Apple : mosaique des photos des lieux du
@@ -39,7 +41,8 @@ export default function TripHero({
   onEdit: () => void
 }) {
   const { t, locale } = useI18n()
-  const countries = [...new Set(hub.stops.map((s) => s.country).filter(Boolean) as string[])]
+  const tx = useTx()
+  const countries = uniqueCountries(hub.stops.map((s) => s.country))
 
   // Jusqu'a 5 photos des lieux du voyage, une par lieu, pour la mosaique
   const photos = cover
@@ -111,7 +114,7 @@ export default function TripHero({
                 <p className="text-[34px] leading-none drop-shadow">{countries.map((c) => flagOf(c)).join(' ')}</p>
               )}
               <h1 className="display mt-3 text-[clamp(2.6rem,9vw,5.6rem)] drop-shadow-[0_4px_24px_rgba(0,0,0,0.35)]">
-                {trip.title}
+                {tx(trip.title)}
               </h1>
               <div className="mt-4 flex flex-wrap gap-2">
                 <Pill>🗓️ {formatRange(trip.start_date, trip.end_date, t, locale)}</Pill>
