@@ -41,11 +41,14 @@ export default function DocsTab({ hub, autoAdd = false }: { hub: TripHub; autoAd
   }, [hub.docs])
 
   const q = query.trim().toLowerCase()
-  const filtered = hub.docs.filter(
-    (d) =>
-      !q ||
-      [d.title, d.holder, d.reference, d.notes, d.file_name].some((v) => v?.toLowerCase().includes(q)),
-  )
+  // Dans chaque rubrique : par date (vols et hotels dans l'ordre du voyage), sans date a la fin
+  const filtered = hub.docs
+    .filter(
+      (d) =>
+        !q ||
+        [d.title, d.holder, d.reference, d.notes, d.file_name].some((v) => v?.toLowerCase().includes(q)),
+    )
+    .sort((a, b) => (a.doc_date ?? '9999').localeCompare(b.doc_date ?? '9999') || a.created_at.localeCompare(b.created_at))
 
   return (
     <div className="space-y-8">
