@@ -88,13 +88,18 @@ export default function StopSheet({
   // Les PDF de l'etape : ceux ranges ici + les billets des trajets d'arrivee et de depart
   const docs = useMemo(() => {
     const refs = [prev?.transport_ref, stop.transport_ref].filter(Boolean)
+    // Meme logement sur plusieurs etapes (on part puis on revient) : ses documents suivent
+    const sameStay = stops.filter((s) => s.stay_name && s.stay_name === stop.stay_name).map((s) => s.id)
     const list = hub.docs.filter(
-      (d) => d.stop_id === stop.id || (d.kind === 'flight' || d.kind === 'transport' ? refs.includes(d.reference) : false),
+      (d) =>
+        d.stop_id === stop.id ||
+        (d.kind === 'stay' && d.stop_id != null && sameStay.includes(d.stop_id)) ||
+        (d.kind === 'flight' || d.kind === 'transport' ? refs.includes(d.reference) : false),
     )
     return [...new Map(list.map((d) => [d.id, d])).values()].sort(
       (a, b) => (a.doc_date ?? '9999').localeCompare(b.doc_date ?? '9999') || a.created_at.localeCompare(b.created_at),
     )
-  }, [hub.docs, stop.id, stop.transport_ref, prev?.transport_ref])
+  }, [hub.docs, stops, stop.id, stop.stay_name, stop.transport_ref, prev?.transport_ref])
 
   // Depenses de l'etape : celles datees du jour d'arrivee jusqu'a la veille du depart
   const stopCosts = useMemo(() => {

@@ -69,9 +69,22 @@ export default function StaysPage() {
     [inTrip, country],
   )
   const hasStay = (s: TripStop) => Boolean(s.stay_name || s.stay_address || (s.hosts ?? []).some((h) => h.stay || h.name))
-  const stays = shown.filter(hasStay)
+  // Un meme logement coupe en deux periodes (on part ailleurs puis on revient) : une seule carte
+  const stayKey = (s: TripStop) => `${s.trip_id}|${(s.stay_name ?? '').trim().toLowerCase()}|${(s.stay_address ?? '').trim().toLowerCase()}`
+  const periodsOf = new Map<string, TripStop[]>()
+  const stays: TripStop[] = []
+  for (const s of shown.filter(hasStay)) {
+    const key = stayKey(s)
+    const group = s.stay_name ? periodsOf.get(key) : undefined
+    if (group) group.push(s)
+    else {
+      periodsOf.set(key, [s])
+      stays.push(s)
+    }
+  }
+  const periods = (s: TripStop) => periodsOf.get(stayKey(s)) ?? [s]
   const missing = shown.filter((s) => !hasStay(s) && nights(s) > 0)
-  const totalNights = stays.reduce((n, s) => n + nights(s), 0)
+  const totalNights = stays.reduce((n, s) => n + periods(s).reduce((m, p) => m + nights(p), 0), 0)
 
   async function saveHosts(s: TripStop, next: TripStop['hosts']) {
     await updateStop(s.id, { hosts: next })
@@ -151,7 +164,9 @@ export default function StaysPage() {
           {stays.map((s) => {
             const tr = trips.find((x) => x.id === s.trip_id)
             const point: RoutePoint | null = s.lat != null && s.lng != null ? { lat: s.lat, lng: s.lng, name: s.stay_name || s.name } : null
-            const res = docs.filter((d) => d.trip_id === s.trip_id && (d.stop_id === s.id || (d.title ?? '').toLowerCase().includes((s.stay_name ?? '\u0000').toLowerCase())))
+            const ids = periods(s).map((p) => p.id)
+            const res = docs.filter((d) => d.trip_id === s.trip_id && ((d.stop_id && ids.includes(d.stop_id)) || (d.title ?? '').toLowerCase().includes((s.stay_name ?? '\u0000').toLowerCase())))
+            const n = periods(s).reduce((m, p) => m + nights(p), 0)
             return (
               <li key={s.id} className="rounded-[24px] border border-line bg-surface p-4 shadow-[var(--shadow-sm)]">
                 <div className="flex items-start gap-3">
@@ -164,8 +179,10 @@ export default function StaysPage() {
                       {tripId === null && trips.length > 1 && tr ? ` · ${tx(tr.title)}` : ''}
                     </p>
                     <p className="num mt-1 text-[13px] font-semibold">
-                      {[s.arrive_date, s.leave_date].filter(Boolean).map((d) => shortDate(d!, locale)).join(' → ')}
-                      {nights(s) > 0 && <span className="font-normal text-text-muted"> · {t('ov.nights', { n: nights(s) })}</span>}
+                      {periods(s)
+                        .map((p) => [p.arrive_date, p.leave_date].filter(Boolean).map((d) => shortDate(d!, locale)).join(' → '))
+                        .join('  ·  ')}
+                      {n > 0 && <span className="font-normal text-text-muted"> · {t('ov.nights', { n })}</span>}
                     </p>
                   </div>
                   <Link to={`/voyages/${s.trip_id}?onglet=route`} aria-label={t('common.edit')} title={t('common.edit')} className="btn btn-icon btn-quiet shrink-0">

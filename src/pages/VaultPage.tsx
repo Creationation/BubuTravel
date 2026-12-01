@@ -147,19 +147,31 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
     void fetchStops(trip.id)
       .then((stops) => {
         setTripCountries(uniqueCountries(stops.map((x) => x.country)))
-        const list = stops
-          .filter((st) => (st.hosts ?? []).length > 0)
-          .map((st) => ({
-            stopId: st.id,
-            stop: st.name,
-            dates: [st.arrive_date, st.leave_date].filter(Boolean).map((d) => shortDate(d!, locale)).join(' → '),
-            hosts: st.hosts,
-          }))
+        // Un meme logement coupe en deux periodes (aller-retour ailleurs) : une seule carte, les deux periodes
+        const list: { stopId: string; stop: string; dates: string; hosts: StopHost[] }[] = []
+        for (const st of stops.filter((x) => (x.hosts ?? []).length > 0)) {
+          const dates = [st.arrive_date, st.leave_date].filter(Boolean).map((d) => shortDate(d!, locale)).join(' → ')
+          const same = list.find((x) => x.stop === st.name && JSON.stringify(x.hosts) === JSON.stringify(st.hosts))
+          if (same) same.dates = `${same.dates}  ·  ${dates}`
+          else list.push({ stopId: st.id, stop: st.name, dates, hosts: st.hosts })
+        }
         setHosts(list)
         saveVaultLocal('hosts', list)
       })
       .catch(() => undefined)
   }, [reload, trips, locale, activeTrip?.id])
+
+  // Une reservation deja rangee dans le coffre (billet, assurance) n'est pas montree une 2e fois :
+  // on la reconnait a son numero (n° du coffre retrouve dans la reference ou les notes du document)
+  const vaultKeys = items
+    .filter((i) => i.kind !== 'contact' && i.kind !== 'identity' && i.kind !== 'card')
+    .flatMap((i) => (i.number ?? '').split(/[^A-Za-z0-9]+/))
+    .filter((k) => k.length >= 5)
+    .map((k) => k.toLowerCase())
+  const tripDocsShown = tripDocs.filter((d) => {
+    const text = [d.reference, d.notes, d.title].filter(Boolean).join(' ').toLowerCase()
+    return !vaultKeys.some((k) => text.includes(k))
+  })
 
   return (
     <div className="pt-8">
@@ -314,12 +326,12 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
           </section>
         )}
 
-        {tripDocs.length > 0 && (
+        {tripDocsShown.length > 0 && (
           <section>
             <h2 className="text-[1.25rem] font-extrabold">{t('vault.trip')}</h2>
             <p className="mb-3 text-[13px] text-text-muted">{t('vault.tripHint')}</p>
             <ul className="overflow-hidden rounded-[22px] border border-line bg-surface">
-              {tripDocs.map((d) => (
+              {tripDocsShown.map((d) => (
                 <li key={d.id}>
                   <button
                     onClick={async () => {
