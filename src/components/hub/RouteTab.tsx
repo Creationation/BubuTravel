@@ -18,6 +18,7 @@ import type { TripHub } from '../../lib/useTripHub'
 import { useI18n } from '../../i18n/I18nContext'
 import ClampText from '../ClampText'
 import StopProgramme from './StopProgramme'
+import StopSheet from './StopSheet'
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -69,6 +70,8 @@ export default function RouteTab({
     : []
 
   const [dirTo, setDirTo] = useState<RoutePoint | null>(null)
+  const [sheetId, setSheetId] = useState<string | null>(null)
+  const sheetStop = stops.find((s) => s.id === sheetId) ?? null
   const scope = useScope()
   const tripSights = scope.places(places.filter((p) => p.trip_id === trip.id))
 
@@ -118,7 +121,7 @@ export default function RouteTab({
             onSelect={(id) => {
               if (id.startsWith('p:')) return navigate(`/carte?lieu=${id.slice(2)}`)
               setEditing(null)
-              document.getElementById(`stop-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+              setSheetId(id)
             }}
           />
         </div>
@@ -245,6 +248,21 @@ export default function RouteTab({
           </div>
         )
       )}
+      {sheetStop && (
+        <StopSheet
+          trip={trip}
+          hub={hub}
+          stop={sheetStop}
+          places={tripSights}
+          onClose={() => setSheetId(null)}
+          onEdit={() => {
+            setSheetId(null)
+            setEditing(sheetStop.id)
+          }}
+          onDirections={(to) => setDirTo(to)}
+          onOpenPlace={(id) => navigate(`/carte?lieu=${id}`)}
+        />
+      )}
       {dirTo && <RouteSheet to={dirTo} tripId={trip.id} onClose={() => setDirTo(null)} />}
     </div>
   )
@@ -276,7 +294,7 @@ export default function RouteTab({
                   }`
                 : t('stop.noDates')}
             </p>
-            <button onClick={onEdit} className="mt-2 block text-left">
+            <button onClick={() => setSheetId(stop.id)} className="mt-2 block text-left">
               <h3 className="display-sm text-[1.75rem] leading-tight hover:text-accent">{stop.name}</h3>
             </button>
             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -290,6 +308,9 @@ export default function RouteTab({
             </div>
           </div>
           <div className="flex w-full flex-wrap items-center gap-1 sm:w-auto sm:shrink-0">
+            <button onClick={() => setSheetId(stop.id)} className="btn btn-accent btn-xs">
+              📖 {t('sheet.open')}
+            </button>
             <button
               onClick={() => onMove(-1)}
               disabled={index === 0}

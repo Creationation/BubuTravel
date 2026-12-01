@@ -1177,8 +1177,25 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .ai-gauge-fill::after,
   .ai-spin,
-  .sheet-in {
+  .sheet-in,
+  .sheet-flag {
     animation: none;
+  }
+}
+
+/* Drapeau de la fiche d'etape : arrive en douceur puis se pose */
+.sheet-flag {
+  display: inline-block;
+  animation: sheet-flag 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) 0.15s both;
+}
+@keyframes sheet-flag {
+  from {
+    transform: translateY(12px) rotate(-12deg) scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
   }
 }
 
