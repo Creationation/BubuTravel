@@ -20,6 +20,10 @@ import {
   fetchVault,
   saveVaultItem,
   vaultFileUrls,
+  splitCard,
+  joinCard,
+  groupCard,
+  cardExpiry,
 } from '../lib/vault'
 import type { VaultInput, VaultItem, VaultKind } from '../lib/vault'
 import { useI18n } from '../i18n/I18nContext'
@@ -395,7 +399,8 @@ function VaultCard({
   const today = todayIso()
   const expired = item.expires && item.expires < today
   const soon = !expired && item.expires && item.expires < addDaysIso(today, 200)
-  const masked = item.number ? (show ? item.number : `•••• ${item.number.slice(-4)}`) : null
+  const isCard = item.kind === 'card'
+  const masked = !isCard && item.number ? (show ? item.number : `•••• ${item.number.slice(-4)}`) : null
 
   return (
     <li className="rounded-[22px] border border-line bg-surface p-4 shadow-[var(--shadow-sm)]">
@@ -434,7 +439,9 @@ function VaultCard({
         </div>
       )}
 
-      {item.expires && (
+      {isCard && <CardDetails item={item} />}
+
+      {item.expires && !isCard && (
         <p className="mt-2 text-[13px] text-text-muted">
           {t('vault.f.expires')} <span className="num font-semibold text-text-soft">{shortDate(item.expires, locale)}</span>
         </p>
@@ -483,6 +490,56 @@ function VaultCard({
   )
 }
 
+/**
+ * Carte bancaire : numero, expiration et CVC, caches par defaut,
+ * chacun copiable d'un geste (pour payer en ligne si la carte est perdue).
+ */
+function CardDetails({ item }: { item: VaultItem }) {
+  const { t } = useI18n()
+  const [show, setShow] = useState(false)
+  const [copied, setCopied] = useState<string | null>(null)
+  const { pan, cvc } = splitCard(item.number)
+  const exp = item.expires ? cardExpiry(item.expires) : ''
+  if (!pan && !exp) return null
+  const full = pan.length > 4
+  const copy = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard?.writeText(value)
+    } catch {
+      return
+    }
+    setCopied(key)
+    window.setTimeout(() => setCopied((k) => (k === key ? null : k)), 1500)
+  }
+  const rows: { key: string; label: string; value: string; shown: string; secret: boolean }[] = []
+  if (pan)
+    rows.push({ key: 'pan', label: t('vault.card.number'), value: pan, shown: full && show ? groupCard(pan) : `•••• ${pan.slice(-4)}`, secret: full })
+  if (exp) rows.push({ key: 'exp', label: t('vault.card.expires'), value: exp, shown: exp, secret: false })
+  if (cvc) rows.push({ key: 'cvc', label: t('vault.card.cvc'), value: cvc, shown: show ? cvc : '•••', secret: true })
+  const canCopy = (r: (typeof rows)[number]) => r.key !== 'pan' || full
+
+  return (
+    <div className="mt-3 overflow-hidden rounded-xl bg-surface-2">
+      {rows.map((r, i) => (
+        <div key={r.key} className={`flex items-center gap-2 px-3 py-2 ${i ? 'border-t border-line' : ''}`}>
+          <span className="w-16 shrink-0 text-[12px] text-text-muted">{r.label}</span>
+          <span className="num min-w-0 flex-1 truncate font-mono text-[15px] tracking-wider">{r.shown}</span>
+          {canCopy(r) && (
+            <button onClick={() => copy(r.key, r.value)} className="shrink-0 text-[12px] font-semibold text-accent">
+              {copied === r.key ? t('vault.copied') : t('vault.copy')}
+            </button>
+          )}
+        </div>
+      ))}
+      {rows.some((r) => r.secret) && (
+        <button onClick={() => setShow((v) => !v)} className="w-full border-t border-line px-3 py-2 text-[12px] font-semibold text-text-muted">
+          {show ? `🙈 ${t('vault.hide')}` : `👁️ ${t('vault.show')}`}
+        </button>
+      )}
+    </div>
+  )
+}
+
 /** Photo ou QR en plein ecran, sur fond blanc, pour le scan a l'aeroport. */
 function Viewer({ urls, index, onClose }: { urls: string[]; index: number; onClose: () => void }) {
   const { t } = useI18n()
@@ -518,6 +575,7 @@ function VaultForm({
     notes: show(item?.notes) ?? '',
     shared: item?.shared ?? true,
   })
+  const [card, setCard] = useState(() => splitCard(item?.kind === 'card' ? item.number : ''))
   const [files, setFiles] = useState<File[]>([])
   const [removed, setRemoved] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -536,7 +594,7 @@ function VaultForm({
         kind,
         title: keep(item?.title, form.title.trim()),
         holder: form.holder?.trim() || null,
-        number: form.number?.replace(/\s+/g, ' ').trim() || null,
+        number: kind === 'card' ? joinCard(card.pan, card.cvc) : form.number?.replace(/\s+/g, ' ').trim() || null,
         phone: form.phone?.trim() || null,
         email: form.email?.trim() || null,
         url: form.url?.trim() || null,
@@ -577,17 +635,47 @@ function VaultForm({
         <div className="mt-4 space-y-3">
           <Field label={t('vault.f.title')} value={form.title} onChange={(v) => set('title', v)} placeholder={t(`vault.f.ph.${kind}` as Key)} autoFocus />
           <Field label={t('vault.f.holder')} value={form.holder ?? ''} onChange={(v) => set('holder', v)} />
-          {showNumber && (
-            <Field
-              label={kind === 'card' ? t('vault.f.numberCard') : t('vault.f.number')}
-              value={form.number ?? ''}
-              onChange={(v) => set('number', kind === 'card' ? v.replace(/\D/g, '').slice(-4) : v)}
-              inputMode={kind === 'card' ? 'numeric' : undefined}
-              mono
-            />
+          {showNumber && kind !== 'card' && (
+            <Field label={t('vault.f.number')} value={form.number ?? ''} onChange={(v) => set('number', v)} mono />
           )}
-          {kind === 'card' && <p className="text-[12px] leading-snug text-text-muted">🔒 {t('vault.f.cardHint')}</p>}
-          {showExpiry && (
+          {kind === 'card' && (
+            <>
+              <Field
+                label={t('vault.card.number')}
+                value={groupCard(card.pan)}
+                onChange={(v) => setCard((c) => ({ ...c, pan: v.replace(/\D/g, '').slice(0, 19) }))}
+                inputMode="numeric"
+                mono
+              />
+              <div className="flex gap-3">
+                <div className="flex-1">
+                  <label className="label">{t('vault.card.expires')}</label>
+                  <input
+                    type="month"
+                    className="field num"
+                    value={form.expires?.slice(0, 7) ?? ''}
+                    onChange={(e) => {
+                      const m = e.target.value // AAAA-MM -> dernier jour du mois
+                      if (!m) return set('expires', null)
+                      const [y, mo] = m.split('-').map(Number)
+                      set('expires', `${m}-${String(new Date(y, mo, 0).getDate()).padStart(2, '0')}`)
+                    }}
+                  />
+                </div>
+                <div className="w-24">
+                  <Field
+                    label={t('vault.card.cvc')}
+                    value={card.cvc}
+                    onChange={(v) => setCard((c) => ({ ...c, cvc: v.replace(/\D/g, '').slice(0, 4) }))}
+                    inputMode="numeric"
+                    mono
+                  />
+                </div>
+              </div>
+              <p className="text-[12px] leading-snug text-text-muted">🔒 {t('vault.f.cardHint')}</p>
+            </>
+          )}
+          {showExpiry && kind !== 'card' && (
             <div>
               <label className="label">{t('vault.f.expires')}</label>
               <input type="date" className="field num" value={form.expires ?? ''} onChange={(e) => set('expires', e.target.value || null)} />

@@ -26,7 +26,26 @@ export type VaultItem = {
   created_at: string
 }
 
-export type VaultInput = Omit<VaultItem, 'id' | 'user_id' | 'created_at' | 'files' | 'position'>
+/**
+ * Carte bancaire : `number` contient le numero, ou « numero|CVC ».
+ * Le CVC voyage dans la meme colonne (pas de migration a appliquer).
+ * Les anciennes fiches (4 derniers chiffres seuls) restent lisibles telles quelles.
+ */
+export function splitCard(n: string | null | undefined): { pan: string; cvc: string } {
+  const [pan = '', cvc = ''] = (n ?? '').split('|')
+  return { pan: pan.replace(/\D/g, ''), cvc: cvc.replace(/\D/g, '') }
+}
+export function joinCard(pan: string, cvc: string): string | null {
+  const p = pan.replace(/\D/g, '').slice(0, 19)
+  const c = cvc.replace(/\D/g, '').slice(0, 4)
+  return p ? (c ? `${p}|${c}` : p) : null
+}
+/** 1234123412341234 -> 1234 1234 1234 1234 */
+export const groupCard = (pan: string) => pan.replace(/(\d{4})(?=\d)/g, '$1 ')
+/** 2031-11-30 -> 11/31 */
+export const cardExpiry = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(2, 4)}`
+
+export type VaultInput =Omit<VaultItem, 'id' | 'user_id' | 'created_at' | 'files' | 'position'>
 
 const BUCKET = 'vault'
 const db = () => supabase as unknown as { from: (t: string) => ReturnType<typeof supabase.from> }
