@@ -10,6 +10,7 @@ import type { TripHub } from '../../lib/useTripHub'
 import { useI18n } from '../../i18n/I18nContext'
 import AiGauge from '../AiGauge'
 import PlaceSheet from '../PlaceSheet'
+import SwipeDay from './SwipeDay'
 import Portal from '../Portal'
 import { useScope } from '../../context/TripScope'
 import { useTx } from '../../context/TranslationContext'
@@ -68,6 +69,7 @@ export default function DayPlanTab({ trip, hub }: { trip: Trip; hub: TripHub }) 
 
   const [openId, setOpenId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const [swiping, setSwiping] = useState(() => params.get('swipe') === '1')
   const [instruction, setInstruction] = useState('')
   const [startTime, setStartTime] = useState('09:00')
   const [endTime, setEndTime] = useState('20:00')
@@ -126,9 +128,14 @@ export default function DayPlanTab({ trip, hub }: { trip: Trip; hub: TripHub }) 
             {list.length > 0 ? `${list.length} · ${fmtMinutes(total)}` : t('day.empty')}
           </p>
         </div>
-        <button onClick={() => setAdding(true)} className="btn btn-accent">
-          ＋ {t('day.add')}
-        </button>
+        <div className="flex gap-2">
+          <button onClick={() => setSwiping(true)} className="btn btn-accent">
+            🔥 {t('swipe.open')}
+          </button>
+          <button onClick={() => setAdding(true)} className="btn">
+            ＋ {t('day.add')}
+          </button>
+        </div>
       </div>
 
       {/* La journee, a reordonner au doigt */}
@@ -217,6 +224,10 @@ export default function DayPlanTab({ trip, hub }: { trip: Trip; hub: TripHub }) 
         />
       )}
       {openId && <PlaceSheet placeId={openId} onClose={() => setOpenId(null)} />}
+      {swiping && <SwipeDay trip={trip} hub={hub} day={day} onClose={() => {
+            setSwiping(false)
+            if (params.get('swipe')) setParams({ onglet: 'day', jour: day }, { replace: true })
+          }} />}
     </div>
   )
 }

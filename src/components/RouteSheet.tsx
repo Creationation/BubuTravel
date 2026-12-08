@@ -1,48 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { usePlaces } from '../context/PlacesContext'
 import { GeoError, currentPosition } from '../lib/geolocation'
-import { haversineKm } from '../lib/stats'
+import { computeRoute, type Computed, type Mode, type RoutePoint } from '../lib/routing'
 import { fetchStops } from '../lib/tripApi'
-import type { TrackPoint, TripStop } from '../lib/types'
+import type { TripStop } from '../lib/types'
 import { fmtNum } from '../i18n/current'
 import { useI18n } from '../i18n/I18nContext'
 import MapCanvas from './MapCanvas'
 import Portal from './Portal'
 
-export type RoutePoint = { lat: number; lng: number; name: string }
-type Mode = 'car' | 'foot' | 'bike'
-
-type Computed = { points: TrackPoint[]; km: number; minutes: number; approx: boolean }
-
-const PROFILE: Record<Mode, string> = { car: 'routed-car', foot: 'routed-foot', bike: 'routed-bike' }
-const SPEED_KMH: Record<Mode, number> = { car: 38, foot: 4.8, bike: 15 }
-
-/** Itineraire routier (OpenStreetMap). Si le service ne repond pas : ligne droite. */
-async function computeRoute(a: RoutePoint, b: RoutePoint, mode: Mode, signal: AbortSignal): Promise<Computed> {
-  try {
-    const url = `https://routing.openstreetmap.de/${PROFILE[mode]}/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`
-    const res = await fetch(url, { signal })
-    if (!res.ok) throw new Error(String(res.status))
-    const data = (await res.json()) as { routes?: { distance: number; duration: number; geometry: { coordinates: [number, number][] } }[] }
-    const r = data.routes?.[0]
-    if (!r) throw new Error('no route')
-    return {
-      points: r.geometry.coordinates.map(([lng, lat], i) => ({ t: i, lat, lng })),
-      km: r.distance / 1000,
-      minutes: Math.round(r.duration / 60),
-      approx: false,
-    }
-  } catch (err) {
-    if ((err as Error).name === 'AbortError') throw err
-    const km = haversineKm(a, b)
-    return {
-      points: [{ t: 0, lat: a.lat, lng: a.lng }, { t: 1, lat: b.lat, lng: b.lng }],
-      km,
-      minutes: Math.round((km * 1.3 / SPEED_KMH[mode]) * 60),
-      approx: true,
-    }
-  }
-}
+export type { RoutePoint } from '../lib/routing'
 
 const fmtMin = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`)
 

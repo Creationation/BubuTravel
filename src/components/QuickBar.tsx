@@ -4,8 +4,8 @@ import { useI18n } from '../i18n/I18nContext'
 import TicketsSheet from './TicketsSheet'
 
 /**
- * Acces rapide pendant le voyage : les quatre choses qu'on cherche le plus,
- * en un seul toucher et sans menu : billets, ou l'on dort, urgences, depense.
+ * Acces rapide pendant le voyage : les cinq choses qu'on cherche le plus,
+ * en un seul toucher et sans menu : billets, ou l'on dort, urgences, depense, et la journee a swiper.
  */
 export default function QuickBar({ tripId, className = '' }: { tripId: string; className?: string }) {
   const { t } = useI18n()
@@ -16,10 +16,11 @@ export default function QuickBar({ tripId, className = '' }: { tripId: string; c
     { icon: '🏨', label: t('qb.stay'), run: () => navigate('/hebergements') },
     { icon: '🆘', label: t('qb.sos'), run: () => navigate('/coffre') },
     { icon: '💳', label: t('qb.expense'), run: () => navigate(`/depenses?voyage=${tripId}`) },
+    { icon: '🔥', label: t('qb.swipe'), run: () => navigate(`/voyages/${tripId}?onglet=day&swipe=1`) },
   ]
   return (
     <>
-      <div className={`grid grid-cols-4 gap-2.5 ${className}`}>
+      <div className={`grid grid-cols-5 gap-2 ${className}`}>
         {items.map((i) => (
           <button
             key={i.label}
