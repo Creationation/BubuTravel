@@ -9,7 +9,27 @@
 
 type WikiPage = { index?: number; title: string; thumbnail?: { source: string } }
 
-async function searchWiki(lang: 'fr' | 'en', query: string): Promise<string> {
+/** Mots qui ne disent pas de quel lieu il s'agit. */
+const STOP = new Set(['the', 'and', 'des', 'les', 'une', 'aux', 'sur', 'avec', 'pour', 'chez', 'from', 'wat', 'rue', 'bar', 'spa', 'cafe', 'park', 'parc', 'road', 'street', 'market', 'marche', 'temple', 'beach', 'plage', 'museum', 'musee', 'house', 'maison', 'hotel', 'restaurant', 'island', 'city', 'ville', 'night'])
+const words = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3 && !STOP.has(w))
+
+/**
+ * La page trouvee parle-t-elle bien de ce lieu ? Au moins un mot du nom doit
+ * etre dans son titre : sinon on risque la photo d'un autre endroit (un parc
+ * pour un salon de massage), et mieux vaut pas de photo qu'une fausse.
+ */
+export function titleMatches(name: string, title: string): boolean {
+  const t = new Set(words(title))
+  return words(name).some((w) => t.has(w))
+}
+
+async function searchWiki(lang: 'fr' | 'en', query: string, name: string): Promise<string> {
   const params = new URLSearchParams({
     action: 'query',
     format: 'json',
@@ -28,7 +48,7 @@ async function searchWiki(lang: 'fr' | 'en', query: string): Promise<string> {
   const pages = Object.values(data.query?.pages ?? {}).sort((a, b) => (a.index ?? 99) - (b.index ?? 99))
   // On ignore les cartes et drapeaux, qui n'illustrent pas un lieu a visiter
   const hit = pages.find(
-    (p) => p.thumbnail?.source && !/(map|carte|flag|drapeau|locator|location|\.svg)/i.test(p.thumbnail.source),
+    (p) => p.thumbnail?.source && titleMatches(name, p.title) && !/(map|carte|flag|drapeau|locator|location|\.svg)/i.test(p.thumbnail.source),
   )
   return hit?.thumbnail?.source ?? ''
 }
@@ -48,7 +68,7 @@ export async function findPlaceImage(name: string, city: string | null, country:
   ]
   for (const [lang, q] of attempts) {
     try {
-      const url = await searchWiki(lang, q)
+      const url = await searchWiki(lang, q, base)
       if (url) return url
     } catch {
       // Reseau indisponible : on reessaiera plus tard (null reste null)

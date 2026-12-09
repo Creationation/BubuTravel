@@ -12,7 +12,7 @@ export type Family = 'culture' | 'nature' | 'food' | 'nightlife' | 'market' | 'a
 const RULES: [Family, RegExp][] = [
   ['wellness', /spa|massage|soin|wellness|clinic|clinique|h[oô]pital|hospital|dental|dentaire|yoga|sauna|beaut[ée]|nail|coiff/],
   ['nightlife', /\bbar\b|rooftop|club|cocktail|pub|nightlife|vie nocturne|speakeasy|bi[eè]re|beer|festival|edc|concert|soir[ée]e/],
-  ['food', /restaurant|caf[ée]|coffee|street ?food|cuisine|buffet|brunch|food|bistro|boulangerie|bakery|p[aâ]tisserie|glace|ice ?cream|th[ée]|tea|dessert|noodle|ph[oở]|b[uú]n|pad thai|seafood|fruits de mer|crab|crabe|affogato|dim sum|mango|manger|repas/],
+  ['food', /restaurant|caf[ée]|coffee|street ?food|cuisine|buffet|brunch|food|bistro|boulangerie|bakery|p[aâ]tisserie|glace|ice ?cream|th[ée]|tea|dessert|noodle|(?<!wat )ph[oở]|b[uú]n|pad thai|seafood|fruits de mer|crab|crabe|affogato|dim sum|mango|manger|repas/],
   ['market', /march[ée]|market|bazar|shopping|mall|boutique|centre commercial|night market|souvenir|bijou|jewel|tailleur|tailor|perles?/],
   ['nature', /plage|beach|[îi]le|island|baie|bay|cascade|waterfall|parc|park|jardin|garden|montagne|mountain|grotte|cave|lac|lake|rivi[eè]re|river|jungle|for[eê]t|forest|rizi[eè]re|rice|point de vue|viewpoint|vue|snorkel|plong[ée]e|coucher de soleil|sunset/],
   ['culture', /temple|wat\b|pagode|pagoda|palais|palace|mus[ée]e|museum|cath[ée]drale|[ée]glise|church|mosqu[ée]e|sanctuaire|shrine|monument|histor|vieille ville|old town|quartier|chinatown|statue|bouddha|buddha|art|galerie|gallery|th[ée][aâ]tre|spectacle|show/],
@@ -44,6 +44,13 @@ export const emojiOf = (f: Family) => FAMILIES.find((x) => x.id === f)?.emoji ??
 /** Image principale : vraie photo du lieu d'abord, image de video ensuite. */
 export const imageOf = (p: Place) =>
   p.gallery?.find((u) => !u.includes('idea-frames/') || u.includes('idea-frames/places/')) || p.image_url || p.gallery?.[0] || null
+
+/** Toutes les photos du lieu, sans doublon : vraies photos, photo trouvee en ligne, images de la fiche, images de video. */
+export const photosOf = (p: Place): string[] => {
+  const real = (p.gallery ?? []).filter((u) => !u.includes('idea-frames/') || u.includes('idea-frames/places/'))
+  const frames = (p.gallery ?? []).filter((u) => !real.includes(u))
+  return [...new Set([...real, ...(p.image_url ? [p.image_url] : []), ...(p.details?.images ?? []), ...frames])].filter(Boolean)
+}
 
 /* ------------------------------------------------------------ a faire */
 

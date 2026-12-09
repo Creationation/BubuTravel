@@ -186,6 +186,14 @@ function More({ go }: { go: (path: string) => void }) {
   ]
   return (
     <div className="space-y-5">
+      {/* Swipe ta journee : en premier, c'est ce qu'on ouvre le plus en voyage */}
+      <button onClick={() => go('/swipe')} className="card-feature flex w-full items-center gap-3 p-4 text-left active:scale-[0.98]">
+        <span className="glyph h-11 w-11 text-[22px]">🔥</span>
+        <span className="min-w-0">
+          <span className="block text-[15px] font-extrabold leading-tight">{t('nav.swipe')}</span>
+          <span className="mt-0.5 block text-[12px] leading-snug text-text-muted">{t('nav.swipeHint')}</span>
+        </span>
+      </button>
       <div className="grid grid-cols-3 gap-2">
         {links
           .filter((l) => advanced || !l.advancedOnly)

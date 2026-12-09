@@ -69,8 +69,8 @@ function videoLink(notes: string | null): string | null {
  * (prix, horaires, a gouter, reservation, conseils) et bouton Google Maps.
  * Sans infos, l'analyseur du PC les cherche des l'ouverture.
  */
-export function PlaceHero({ place, onZoom }: { place: Place; onZoom: (urls: string[], i: number) => void }) {
-  const images = [...new Set([...(place.gallery ?? []), ...(place.image_url ? [place.image_url] : [])])]
+export function PlaceHero({ place, onZoom, images: given, tall }: { place: Place; onZoom: (urls: string[], i: number) => void; images?: string[]; tall?: boolean }) {
+  const images = given ?? [...new Set([...(place.gallery ?? []), ...(place.image_url ? [place.image_url] : [])])]
   const [failed, setFailed] = useState<Set<string>>(new Set())
   const [index, setIndex] = useState(0)
   const shown = images.filter((u) => !failed.has(u))
@@ -79,7 +79,7 @@ export function PlaceHero({ place, onZoom }: { place: Place; onZoom: (urls: stri
     <div className="relative">
       {/* Carrousel : on balaie de gauche a droite, chaque photo s'aimante */}
       <div
-        className="nav-scroll flex h-64 snap-x snap-mandatory overflow-x-auto overscroll-x-contain bg-surface-2 sm:h-72"
+        className={`nav-scroll flex ${tall ? 'h-[46vh] max-h-[26rem]' : 'h-64 sm:h-72'} snap-x snap-mandatory overflow-x-auto overscroll-x-contain bg-surface-2`}
         onScroll={(e) => {
           const el = e.currentTarget
           const i = Math.round(el.scrollLeft / el.clientWidth)
@@ -117,7 +117,8 @@ export function PlaceHero({ place, onZoom }: { place: Place; onZoom: (urls: stri
   )
 }
 
-export default function PlaceDetailsView({ place }: { place: Place }) {
+/** `plan` : afficher « Integrer au voyage » (masque quand l'ecran appelant place lui-meme le lieu). */
+export default function PlaceDetailsView({ place, plan = true }: { place: Place; plan?: boolean }) {
   const { t, lang } = useI18n()
   const tx = useTx()
   const online = useAnalyzerOnline()
@@ -164,7 +165,7 @@ export default function PlaceDetailsView({ place }: { place: Place }) {
       </div>
 
       {place.status === 'wishlist' ? (
-        <PlanBox place={place} />
+        plan && <PlanBox place={place} />
       ) : (
         <ReviewSummary place={place} onEdit={() => askReview(place.id)} />
       )}

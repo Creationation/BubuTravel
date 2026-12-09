@@ -50,13 +50,41 @@ export function plannedMinutes(c: Computed, mode: Mode): number {
   return Math.max(1, Math.round(c.minutes))
 }
 
-/** Calcul routier mis en cache le temps de la session (meme depart, meme arrivee, meme mode). */
+/**
+ * Le serveur public d'itineraires refuse les rafales (erreur 429) : deux
+ * calculs a la fois au plus, espaces de 250 ms.
+ */
+let running = 0
+const waiting: (() => void)[] = []
+async function slot<T>(job: () => Promise<T>): Promise<T> {
+  if (running >= 2) await new Promise<void>((r) => waiting.push(r))
+  running += 1
+  try {
+    return await job()
+  } finally {
+    window.setTimeout(() => {
+      running -= 1
+      waiting.shift()?.()
+    }, 250)
+  }
+}
+
+/**
+ * Calcul routier mis en cache le temps de la session (meme depart, meme
+ * arrivee, meme mode). Une estimation de secours (serveur injoignable) est
+ * oubliee au bout d'une minute pour retenter le vrai trajet.
+ */
 const cache = new Map<string, Promise<Computed>>()
 export function routeCached(a: RoutePoint, b: RoutePoint, mode: Mode): Promise<Computed> {
   const key = `${a.lat.toFixed(4)},${a.lng.toFixed(4)}>${b.lat.toFixed(4)},${b.lng.toFixed(4)}:${mode}`
   let p = cache.get(key)
   if (!p) {
-    p = computeRoute(a, b, mode).catch(() => straightLine(a, b, mode))
+    p = slot(() => computeRoute(a, b, mode))
+      .catch(() => straightLine(a, b, mode))
+      .then((r) => {
+        if (r.approx) window.setTimeout(() => cache.delete(key), 60_000)
+        return r
+      })
     cache.set(key, p)
   }
   return p

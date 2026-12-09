@@ -33,6 +33,62 @@ export function currentPosition(timeoutMs = 15000): Promise<Fix> {
 }
 
 /**
+ * Position fiable et rapide : une premiere position approximative (reseau,
+ * derniere position connue) arrive en quelques secondes, puis la position
+ * GPS precise la remplace. `onFix` est appele a chaque amelioration ; la
+ * promesse echoue seulement si aucune des deux n'arrive.
+ */
+export function locateFast(onFix: (fix: Fix) => void, timeoutMs = 20000): Promise<Fix> {
+  return new Promise((resolve, reject) => {
+    if (!geolocationAvailable()) {
+      reject(new GeoError('geo.unsupported'))
+      return
+    }
+    let best: Fix | null = null
+    let pending = 2
+    let lastError: GeoError | null = null
+    const take = (pos: GeolocationPosition) => {
+      const fix = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }
+      if (!best || fix.accuracy <= best.accuracy) {
+        best = fix
+        onFix(fix)
+      }
+    }
+    const done = () => {
+      pending -= 1
+      if (pending > 0) return
+      if (best) resolve(best)
+      else reject(lastError ?? new GeoError('geo.unavailable'))
+    }
+    const fail = (err: GeolocationPositionError) => {
+      // Un refus vaut pour les deux demandes : on le garde en priorite
+      if (!lastError || err.code === err.PERMISSION_DENIED) lastError = new GeoError(messageFor(err))
+      done()
+    }
+    navigator.geolocation.getCurrentPosition((pos) => (take(pos), done()), fail, {
+      enableHighAccuracy: false,
+      timeout: Math.min(8000, timeoutMs),
+      maximumAge: 5 * 60_000,
+    })
+    navigator.geolocation.getCurrentPosition((pos) => (take(pos), done()), fail, {
+      enableHighAccuracy: true,
+      timeout: timeoutMs,
+      maximumAge: 0,
+    })
+  })
+}
+
+/** Etat de l'autorisation de localisation, quand le navigateur sait le dire. */
+export async function geoPermission(): Promise<'granted' | 'denied' | 'prompt' | 'unknown'> {
+  try {
+    const status = await navigator.permissions?.query({ name: 'geolocation' as PermissionName })
+    return status ? status.state : 'unknown'
+  } catch {
+    return 'unknown'
+  }
+}
+
+/**
  * Erreur qui transporte une cle de traduction plutot qu'un texte : la couche
  * geolocalisation ne connait pas la langue affichee.
  */

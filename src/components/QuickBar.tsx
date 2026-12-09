@@ -16,7 +16,7 @@ export default function QuickBar({ tripId, className = '' }: { tripId: string; c
     { icon: '🏨', label: t('qb.stay'), run: () => navigate('/hebergements') },
     { icon: '🆘', label: t('qb.sos'), run: () => navigate('/coffre') },
     { icon: '💳', label: t('qb.expense'), run: () => navigate(`/depenses?voyage=${tripId}`) },
-    { icon: '🔥', label: t('qb.swipe'), run: () => navigate(`/voyages/${tripId}?onglet=day&swipe=1`) },
+    { icon: '🔥', label: t('qb.swipe'), run: () => navigate(`/swipe?voyage=${tripId}`) },
   ]
   return (
     <>

@@ -14,6 +14,7 @@ import { LogoutIcon } from './hub/icons'
 const NAV: { to: string; label: Key; end?: boolean; advanced?: boolean }[] = [
   { to: '/', label: 'nav.journal', end: true },
   { to: '/voyages', label: 'nav.trips' },
+  { to: '/swipe', label: 'nav.swipe' },
   { to: '/carte', label: 'nav.map' },
   { to: '/bucketlist', label: 'nav.wishlist' },
   { to: '/idees', label: 'nav.ideas' },

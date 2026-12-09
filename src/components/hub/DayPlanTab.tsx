@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAiJobs } from '../../context/AiJobsContext'
 import { usePlaces } from '../../context/PlacesContext'
 import { emojiOf, familyOf, imageOf, placeName } from '../../lib/discover'
@@ -10,8 +10,10 @@ import type { TripHub } from '../../lib/useTripHub'
 import { useI18n } from '../../i18n/I18nContext'
 import AiGauge from '../AiGauge'
 import PlaceSheet from '../PlaceSheet'
-import SwipeDay from './SwipeDay'
 import Portal from '../Portal'
+import DayList from './DayList'
+import { issuesOf, pointOf, pushOverlaps, swapPlan, timedOf, useLegs } from './swipeLogic'
+import type { Mode, RoutePoint } from '../../lib/routing'
 import { useScope } from '../../context/TripScope'
 import { useTx } from '../../context/TranslationContext'
 
@@ -69,7 +71,12 @@ export default function DayPlanTab({ trip, hub }: { trip: Trip; hub: TripHub }) 
 
   const [openId, setOpenId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
-  const [swiping, setSwiping] = useState(() => params.get('swipe') === '1')
+  const navigate = useNavigate()
+  const openSwipe = () => navigate(`/swipe?voyage=${trip.id}&jour=${day}`)
+  // Ancien lien « ?swipe=1 » : on ouvre la page Swipe
+  useEffect(() => {
+    if (params.get('swipe') === '1') navigate(`/swipe?voyage=${trip.id}&jour=${day}`, { replace: true })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [instruction, setInstruction] = useState('')
   const [startTime, setStartTime] = useState('09:00')
   const [endTime, setEndTime] = useState('20:00')
@@ -79,26 +86,40 @@ export default function DayPlanTab({ trip, hub }: { trip: Trip; hub: TripHub }) 
   const aiDone = jobs.find((j) => j.kind === 'day_plan' && j.trip_id === trip.id && j.input?.day === day && j.status === 'ready')
   const aiResult = aiDone?.result as { summary?: string; undo?: { id: string; visit_date: string | null; plan_time: string | null; plan_minutes: number | null }[]; created?: string[] } | null
 
-  /** Recalcule les heures dans le nouvel ordre, en gardant la 1re heure. */
-  async function applyOrder(ids: string[]) {
-    setOrder(ids)
-    let t0 = list[0]?.plan_time ? toMinutes(list[0].plan_time) : 9 * 60
-    for (const id of ids) {
-      const p = items.find((x) => x.id === id)
-      if (!p) continue
-      const time = toHHMM(t0)
-      if (p.plan_time !== time) await edit(p.id, { plan_time: time })
-      t0 += durationOf(p) + GAP
-    }
-  }
+  // Trajets entre activites (meme moyen de transport que dans Swipe ta journee)
+  const legs = useLegs((localStorage.getItem('bubutravel:swipe:mode') as Mode | null) ?? 'car')
+  const timed = useMemo(() => timedOf(list, day, isStay), [list, day])
+  const pairsKey = timed.map((x) => x.p.id).join(',')
+  useEffect(() => {
+    legs.need(timed.slice(1).map((it, i) => [pointOf(timed[i].p), pointOf(it.p)] as [RoutePoint, RoutePoint]))
+  }, [pairsKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const issues = issuesOf(timed, legs, fmtMinutes, toHHMM)
+  const travel: Record<string, string> = {}
+  timed.slice(1).forEach((it, i) => {
+    const l = legs.get(pointOf(timed[i].p), pointOf(it.p))
+    travel[it.p.id] = `🚕 ${l.approx ? '~' : ''}${fmtMinutes(l.minutes)}`
+  })
 
+  /** Echange deux activites (chacune prend le creneau de l'autre), la suite est poussee si besoin. */
+  async function swap(a: string, b: string) {
+    const A = items.find((x) => x.id === a)
+    const B = items.find((x) => x.id === b)
+    if (!A || !B) return
+    if (!A.plan_time || !B.plan_time) {
+      await edit(A.id, { plan_time: B.plan_time ?? null })
+      await edit(B.id, { plan_time: A.plan_time ?? null })
+      return
+    }
+    for (const x of swapPlan(timed, a, b, legs)) await edit(x.id, { plan_time: toHHMM(x.start) })
+  }
   function move(id: string, dir: -1 | 1) {
     const i = order.indexOf(id)
     const j = i + dir
     if (j < 0 || j >= order.length) return
-    const next = [...order]
-    ;[next[i], next[j]] = [next[j], next[i]]
-    void applyOrder(next)
+    void swap(id, order[j])
+  }
+  async function fix() {
+    for (const x of pushOverlaps(timed, legs)) await edit(x.id, { plan_time: toHHMM(x.start) })
   }
 
   async function undoAi() {
@@ -129,7 +150,7 @@ export default function DayPlanTab({ trip, hub }: { trip: Trip; hub: TripHub }) 
           </p>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => setSwiping(true)} className="btn btn-accent">
+          <button onClick={openSwipe} className="btn btn-accent">
             🔥 {t('swipe.open')}
           </button>
           <button onClick={() => setAdding(true)} className="btn">
@@ -139,13 +160,16 @@ export default function DayPlanTab({ trip, hub }: { trip: Trip; hub: TripHub }) 
       </div>
 
       {/* La journee, a reordonner au doigt */}
-      <SortableList
+      <DayList
         items={list}
+        issues={issues}
+        travel={travel}
         onOpen={setOpenId}
         onMove={move}
-        onDrop={(ids) => void applyOrder(ids)}
+        onSwap={(a, b) => void swap(a, b)}
         onRemove={(p) => void edit(p.id, { visit_date: null, plan_time: null })}
         onTime={(p, time) => void edit(p.id, { plan_time: time })}
+        onFix={() => void fix()}
       />
 
       {/* L'IA refait la journee */}
@@ -224,10 +248,6 @@ export default function DayPlanTab({ trip, hub }: { trip: Trip; hub: TripHub }) 
         />
       )}
       {openId && <PlaceSheet placeId={openId} onClose={() => setOpenId(null)} />}
-      {swiping && <SwipeDay trip={trip} hub={hub} day={day} onClose={() => {
-            setSwiping(false)
-            if (params.get('swipe')) setParams({ onglet: 'day', jour: day }, { replace: true })
-          }} />}
     </div>
   )
 }
@@ -277,143 +297,6 @@ function DayStrip({
         )
       })}
     </div>
-  )
-}
-
-/**
- * Liste reordonnable au doigt : la carte saisie suit le doigt (transform,
- * aucune mise en page recalculee), les autres s'ecartent en douceur.
- */
-function SortableList({
-  items,
-  onOpen,
-  onMove,
-  onDrop,
-  onRemove,
-  onTime,
-}: {
-  items: Place[]
-  onOpen: (id: string) => void
-  onMove: (id: string, dir: -1 | 1) => void
-  onDrop: (ids: string[]) => void
-  onRemove: (p: Place) => void
-  onTime: (p: Place, time: string) => void
-}) {
-  const { t } = useI18n()
-  const rows = useRef(new Map<string, HTMLLIElement>())
-  const [drag, setDrag] = useState<{ id: string; startY: number; dy: number; heights: number[]; from: number } | null>(null)
-
-  const target = (() => {
-    if (!drag) return -1
-    let i = drag.from
-    let acc = drag.dy
-    if (acc > 0) {
-      while (i < items.length - 1 && acc > drag.heights[i + 1] / 2) {
-        acc -= drag.heights[i + 1]
-        i++
-      }
-    } else {
-      while (i > 0 && -acc > drag.heights[i - 1] / 2) {
-        acc += drag.heights[i - 1]
-        i--
-      }
-    }
-    return i
-  })()
-
-  function start(e: React.PointerEvent, id: string) {
-    e.preventDefault()
-    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-    const heights = items.map((p) => (rows.current.get(p.id)?.offsetHeight ?? 72) + 10)
-    setDrag({ id, startY: e.clientY, dy: 0, heights, from: items.findIndex((p) => p.id === id) })
-    navigator.vibrate?.(8)
-  }
-  function moveTo(e: React.PointerEvent) {
-    if (drag) setDrag({ ...drag, dy: e.clientY - drag.startY })
-  }
-  function end() {
-    if (!drag) return
-    const ids = items.map((p) => p.id)
-    const [moved] = ids.splice(drag.from, 1)
-    ids.splice(target, 0, moved)
-    setDrag(null)
-    if (target !== drag.from) onDrop(ids)
-  }
-
-  if (items.length === 0) return null
-
-  return (
-    <ol className="relative space-y-2.5">
-      {items.map((p, i) => {
-        const dragging = drag?.id === p.id
-        let shift = 0
-        if (drag && !dragging) {
-          const h = drag.heights[drag.from]
-          if (drag.from < i && i <= target) shift = -h
-          if (target <= i && i < drag.from) shift = h
-        }
-        const img = imageOf(p)
-        return (
-          <li
-            key={p.id}
-            ref={(el) => {
-              if (el) rows.current.set(p.id, el)
-            }}
-            className={`relative flex items-center gap-3 rounded-[20px] border bg-surface p-2.5 ${
-              dragging ? 'z-10 border-accent shadow-[var(--shadow-lg)]' : 'border-line shadow-[var(--shadow-sm)]'
-            }`}
-            style={{
-              transform: dragging ? `translateY(${drag!.dy}px) scale(1.02)` : `translateY(${shift}px)`,
-              transition: dragging ? 'box-shadow .2s' : 'transform .28s cubic-bezier(.22,1,.36,1)',
-            }}
-          >
-            <input
-              type="time"
-              value={p.plan_time ?? ''}
-              onChange={(e) => onTime(p, e.target.value)}
-              className="num w-[4.6rem] shrink-0 rounded-xl bg-[var(--halo)] px-1.5 py-2 text-center text-[14px] font-extrabold text-accent"
-            />
-            <button onClick={() => onOpen(p.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-              <span className="h-12 w-12 shrink-0 overflow-hidden rounded-2xl bg-surface-2">
-                {img ? (
-                  <img src={img} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
-                ) : (
-                  <span className="flex h-full w-full items-center justify-center text-xl">{emojiOf(familyOf(p))}</span>
-                )}
-              </span>
-              <span className="min-w-0">
-                <span className="block truncate text-[15px] font-bold">{placeName(p)}</span>
-                <span className="num block text-[12px] text-text-muted">
-                  {fmtMinutes(durationOf(p))}
-                  {p.plan_time && ` · ${t('day.until', { time: toHHMM(toMinutes(p.plan_time) + durationOf(p)) })}`}
-                </span>
-              </span>
-            </button>
-            <div className="flex shrink-0 flex-col">
-              <button onClick={() => onMove(p.id, -1)} disabled={i === 0} className="px-1 text-[13px] text-text-muted disabled:opacity-20" aria-label={t('day.up')}>
-                ▲
-              </button>
-              <button onClick={() => onMove(p.id, 1)} disabled={i === items.length - 1} className="px-1 text-[13px] text-text-muted disabled:opacity-20" aria-label={t('day.down')}>
-                ▼
-              </button>
-            </div>
-            <span
-              onPointerDown={(e) => start(e, p.id)}
-              onPointerMove={moveTo}
-              onPointerUp={end}
-              onPointerCancel={end}
-              className="flex h-11 w-8 shrink-0 cursor-grab touch-none select-none items-center justify-center text-[18px] text-text-muted active:cursor-grabbing"
-              aria-label={t('day.drag')}
-            >
-              ⠿
-            </span>
-            <button onClick={() => onRemove(p)} className="absolute -right-1.5 -top-1.5 hidden h-6 w-6 items-center justify-center rounded-full border border-line bg-surface-solid text-[11px] text-text-muted shadow sm:flex" aria-label={t('day.remove')}>
-              ✕
-            </button>
-          </li>
-        )
-      })}
-    </ol>
   )
 }
 

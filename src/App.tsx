@@ -29,6 +29,7 @@ import AiDock from './components/AiDock'
 import ExpensesPage from './pages/ExpensesPage'
 import ParcoursPage from './pages/ParcoursPage'
 import StaysPage from './pages/StaysPage'
+import SwipePage from './pages/SwipePage'
 import { TranslationProvider } from './context/TranslationContext'
 
 function Protected({ children }: { children: ReactNode }) {
@@ -151,6 +152,14 @@ export default function App() {
               element={
                 <Protected>
                   <VaultPage />
+                </Protected>
+              }
+            />
+            <Route
+              path="/swipe"
+              element={
+                <Protected>
+                  <SwipePage />
                 </Protected>
               }
             />
