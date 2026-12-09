@@ -12,6 +12,7 @@ import { runAiJob } from '../lib/aiJobs'
 import type { Expense } from '../lib/types'
 import { useSearchParams } from 'react-router-dom'
 import { useTx } from '../context/TranslationContext'
+import ExpensePhotos from '../components/ExpensePhotos'
 
 type ReceiptResult = {
   merchant: string
@@ -210,7 +211,7 @@ export default function ExpensesPage() {
                     <li key={row.id} className="flex items-center gap-3 border-b border-line px-4 py-3.5 last:border-0">
                       <span className="glyph h-9 w-9"><WalletIcon size={16} /></span>
                       <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-semibold">{tx(row.merchant)}</span><span className="block truncate text-[11px] text-text-muted">{new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(row.spent_at))}{row.category ? ` · ${tx(row.category)}` : ''}</span></span>
-                      <span className="num text-[14px] font-bold">{money(row.amount, row.currency)}</span>
+                      {!localOnly && <ExpensePhotos expenseId={row.id} photos={row.photos ?? []} onChange={(photos) => setRows((prev) => prev.map((x) => (x.id === row.id ? { ...x, photos } : x)))} />}<span className="num text-[14px] font-bold">{money(row.amount, row.currency)}</span>
                       <button aria-label={t('common.delete')} title={t('common.delete')} onClick={async () => { if (!user) return; await removeExpense(user.id, row.id, localOnly); setRows((prev) => prev.filter((x) => x.id !== row.id)) }} className="btn btn-quiet btn-xs">×</button>
                     </li>
                   ))}

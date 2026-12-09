@@ -8,6 +8,7 @@ import type { Expense, Trip } from '../../lib/types'
 import type { TripHub } from '../../lib/useTripHub'
 import { useI18n } from '../../i18n/I18nContext'
 import EditButton from '../EditButton'
+import ExpensePhotos from '../ExpensePhotos'
 import { useTx } from '../../context/TranslationContext'
 
 const PALETTE = ['#e2522c', '#ffb020', '#3f8fa3', '#9a6ea8', '#4f7a5e', '#c4653d', '#7f8f7a', '#b1552c']
@@ -408,6 +409,7 @@ export default function CostTab({ trip, hub }: { trip: Trip; hub: TripHub }) {
                       {stats.people.size > 1 ? ` · ${nameOf(r.user_id)}` : ''}
                     </span>
                   </span>
+                  <ExpensePhotos expenseId={r.id} photos={r.photos ?? []} onChange={(photos) => setRows((prev) => prev.map((x) => (x.id === r.id ? { ...x, photos } : x)))} />
                   <span className="num shrink-0 text-[14px] font-bold">{money(r.amount, r.currency)}</span>
                   <button
                     onClick={() => void removeExpense(r.id)}

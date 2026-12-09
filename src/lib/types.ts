@@ -1,3 +1,4 @@
+import type { CloudPhoto } from './bubucloud'
 export type Lang = 'fr' | 'en'
 
 export type Profile = {
@@ -175,6 +176,8 @@ export type Expense = {
   spent_at: string
   category: string | null
   notes: string | null
+  /** photos du ticket, rangees dans BubuCloud (Cloudflare R2) : seule la reference est ici */
+  photos?: CloudPhoto[]
   created_at: string
 }
 
