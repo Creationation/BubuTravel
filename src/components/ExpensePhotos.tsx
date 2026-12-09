@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { cloudUrl, cloudUrlNow, removeFromCloud, uploadToCloud, type CloudPhoto } from '../lib/bubucloud'
 import { supabase } from '../lib/supabase'
 import { errorMessage } from '../lib/errors'
@@ -93,9 +94,9 @@ export default function ExpensePhotos({ expenseId, photos, onChange, editable = 
       {open && (
         <>
           <Lightbox urls={open.urls} index={open.index} onIndexChange={(index) => setOpen((o) => (o ? { ...o, index } : o))} onClose={() => setOpen(null)} caption={photos[open.index]?.name} />
-          {editable && (
+          {editable && createPortal(
             <button type="button" onClick={() => { if (window.confirm(t('expPhotos.removeQ'))) void remove(open.index) }}
-              className="btn btn-xs fixed bottom-6 left-1/2 z-[1001] -translate-x-1/2">{t('expPhotos.remove')}</button>
+              className="btn btn-xs fixed bottom-24 left-1/2 z-[3001] -translate-x-1/2">{t('expPhotos.remove')}</button>, document.body,
           )}
         </>
       )}
