@@ -38,6 +38,7 @@ import { useAiJobs } from '../context/AiJobsContext'
 import { flagOf } from '../lib/countries'
 import { countryId, countryName, sameCountryName, uniqueCountries } from '../lib/countryName'
 import { useTx, useTxForm } from '../context/TranslationContext'
+import { ticketDays } from '../lib/tickets'
 
 /**
  * Numeros importants ranges par pays : le titre automatique se termine par
@@ -68,7 +69,20 @@ function groupContacts(list: VaultItem[], tripCountries: string[]) {
   return [...groups.values()].sort((a, b) => rank(a) - rank(b))
 }
 
-const KINDS: VaultKind[] = ['identity', 'card', 'ticket', 'insurance', 'contact', 'other']
+const KINDS: VaultKind[] = ['flight', 'identity', 'ticket', 'card', 'insurance', 'contact', 'other']
+type Tab = VaultKind | 'hosts' | 'docs'
+const TAB_KEY = 'bubutravel:coffre-onglet'
+
+/** Visionneuse : seulement les images (les PDF s'ouvrent dans un onglet), au bon rang. */
+function imageViewer(item: VaultItem, urls: Record<string, string>, index: number) {
+  const imgs = item.files.filter((f) => !/\.pdf$/i.test(f) && urls[f])
+  return { urls: imgs.map((f) => urls[f]), index: Math.max(0, imgs.indexOf(item.files[index])) }
+}
+
+/** Vols : du plus proche au plus lointain (date lue dans les notes), les vols sans date a la fin. */
+function flightDate(item: VaultItem) {
+  return ticketDays(item.notes, null)?.from ?? '9999'
+}
 
 /**
  * Coffre personnel, derriere un code a 5 chiffres : la copie de secours de
@@ -119,6 +133,15 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
   const [hosts, setHosts] = useState<{ stopId: string; stop: string; dates: string; hosts: StopHost[] }[]>([])
   const [error, setError] = useState<string | null>(null)
   const [, forceLock] = useState(0)
+  const [tab, setTabState] = useState<Tab>(() => (localStorage.getItem(TAB_KEY) as Tab | null) ?? 'flight')
+  const setTab = (next: Tab) => {
+    setTabState(next)
+    try {
+      localStorage.setItem(TAB_KEY, next)
+    } catch {
+      // stockage bloque : l'onglet n'est simplement pas retenu
+    }
+  }
 
   const reload = useCallback(async () => {
     try {
@@ -177,6 +200,11 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
     return !vaultKeys.some((k) => text.includes(k))
   })
 
+  const tabs: Tab[] = [...KINDS, ...(hosts.length > 0 ? (['hosts'] as Tab[]) : []), ...(tripDocsShown.length > 0 ? (['docs'] as Tab[]) : [])]
+  const current: Tab = tabs.includes(tab) ? tab : 'flight'
+  const count = (k: Tab) =>
+    k === 'hosts' ? hosts.length : k === 'docs' ? tripDocsShown.length : items.filter((i) => i.kind === k).length
+
   return (
     <div className="pt-8">
       <div className="flex items-start justify-between gap-3">
@@ -223,27 +251,20 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
         </div>
       )}
 
-      <VaultSharing onChange={setPeople} />
+      {/* Onglets : une rubrique a la fois, plus de longue liste en vrac */}
+      <div className="nav-scroll sticky top-0 z-10 -mx-5 mt-6 flex gap-2 overflow-x-auto bg-bg/85 px-5 py-2 backdrop-blur sm:mx-0 sm:px-0">
+        {tabs.map((k) => (
+          <button key={k} onClick={() => setTab(k)} className={`pill shrink-0 ${tab === k ? 'pill-active' : ''}`}>
+            {k === 'hosts' ? t('vault.tab.hosts') : k === 'docs' ? t('vault.tab.docs') : t(`vault.kind.${k}` as Key)}
+            <span className="num ml-1.5 opacity-60">{count(k)}</span>
+          </button>
+        ))}
+      </div>
 
-      <button
-        onClick={async () => {
-          const trip = activeTrip
-          if (!trip) return
-          setSosMsg('…')
-          const stops = await fetchStops(trip.id).catch(() => [])
-          const list = uniqueCountries(stops.map((s) => s.country))
-          for (const country of list) await queueAi('emergency', { country, lang }, trip.id).catch(() => undefined)
-          setSosMsg(t('sos.started', { n: list.length }))
-        }}
-        className="btn btn-xs mt-3"
-      >
-        🚨 {t('sos.refresh')}
-      </button>
-      {sosMsg && <p className="mt-2 text-[12.5px] text-text-muted">{sosMsg}</p>}
-
-      <div className="mt-8 space-y-8">
-        {KINDS.map((kind) => {
+      <div className="mt-5 space-y-8">
+        {KINDS.filter((kind) => kind === current).map((kind) => {
           const list = items.filter((i) => i.kind === kind)
+          if (kind === 'flight') list.sort((a, b) => flightDate(a).localeCompare(flightDate(b)))
           return (
             <section key={kind}>
               <div className="mb-3 flex items-center justify-between">
@@ -253,6 +274,25 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
                   {t('vault.add')}
                 </button>
               </div>
+              {kind === 'contact' && (
+                <div className="mb-4">
+                  <button
+                    onClick={async () => {
+          const trip = activeTrip
+          if (!trip) return
+          setSosMsg('…')
+          const stops = await fetchStops(trip.id).catch(() => [])
+          const list = uniqueCountries(stops.map((s) => s.country))
+          for (const country of list) await queueAi('emergency', { country, lang }, trip.id).catch(() => undefined)
+          setSosMsg(t('sos.started', { n: list.length }))
+        }}
+        className="btn btn-xs"
+                  >
+        🚨 {t('sos.refresh')}
+                  </button>
+                  {sosMsg && <p className="mt-2 text-[12.5px] text-text-muted">{sosMsg}</p>}
+                </div>
+              )}
               {list.length === 0 ? (
                 <button
                   onClick={() => setEditing(kind)}
@@ -278,7 +318,7 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
                             mine={item.user_id === user?.id}
                             ownerName={people.find((p) => p.user_id === item.user_id)?.display_name ?? ''}
                             onEdit={() => setEditing(item)}
-                            onView={(index) => setViewer({ urls: item.files.map((f) => urls[f]).filter(Boolean), index })}
+                            onView={(index) => setViewer(imageViewer(item, urls, index))}
                           />
                         ))}
                       </ul>
@@ -295,7 +335,7 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
                       mine={item.user_id === user?.id}
                       ownerName={people.find((p) => p.user_id === item.user_id)?.display_name ?? ''}
                       onEdit={() => setEditing(item)}
-                      onView={(index) => setViewer({ urls: item.files.map((f) => urls[f]).filter(Boolean), index })}
+                      onView={(index) => setViewer(imageViewer(item, urls, index))}
                     />
                   ))}
                 </ul>
@@ -304,7 +344,7 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
           )
         })}
 
-        {hosts.length > 0 && (
+        {current === 'hosts' && (
           <section>
             <h2 className="text-[1.25rem] font-extrabold">🔑 {t('host.vaultTitle')}</h2>
             <p className="mb-3 text-[13px] text-text-muted">{t('host.vaultHint')}</p>
@@ -330,7 +370,7 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
           </section>
         )}
 
-        {tripDocsShown.length > 0 && (
+        {current === 'docs' && (
           <section>
             <h2 className="text-[1.25rem] font-extrabold">{t('vault.trip')}</h2>
             <p className="mb-3 text-[13px] text-text-muted">{t('vault.tripHint')}</p>
@@ -359,6 +399,11 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
           </section>
         )}
       </div>
+
+      <details className="mt-10 rounded-[22px] border border-line bg-surface px-4 py-3">
+        <summary className="cursor-pointer text-[14px] font-bold">{t('vault.shareTitle')}</summary>
+        <VaultSharing onChange={setPeople} />
+      </details>
 
       {editing && user && (
         <VaultForm
@@ -400,13 +445,16 @@ function VaultCard({
   const expired = item.expires && item.expires < today
   const soon = !expired && item.expires && item.expires < addDaysIso(today, 200)
   const isCard = item.kind === 'card'
-  const masked = !isCard && item.number ? (show ? item.number : `•••• ${item.number.slice(-4)}`) : null
+  const isFlight = item.kind === 'flight'
+  // Reference de vol ou de billet : pas un secret, on l'affiche en clair
+  const plain = isFlight || item.kind === 'ticket'
+  const masked = !isCard && item.number ? (show || plain ? item.number : `•••• ${item.number.slice(-4)}`) : null
 
   return (
     <li className="rounded-[22px] border border-line bg-surface p-4 shadow-[var(--shadow-sm)]">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[16px] font-bold">{tx(item.title)}</p>
+          <p className={isFlight ? 'text-[18px] font-extrabold leading-tight' : 'truncate text-[16px] font-bold'}>{tx(item.title)}</p>
           <p className="text-[13px] text-text-muted">
             {[tx(item.holder), !mine && t('vault.sharedBy', { name: ownerName || '…' })].filter(Boolean).join(' · ')}
             {item.shared && mine && ' · 👫'}
@@ -420,8 +468,9 @@ function VaultCard({
 
       {masked && (
         <div className="mt-3 flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2">
+          {plain && <span className="shrink-0 text-[12px] text-text-muted">{t('vault.ref')}</span>}
           <span className="num min-w-0 flex-1 truncate font-mono text-[15px] tracking-wider">{masked}</span>
-          {item.number && item.number.length > 4 && (
+          {!plain && item.number && item.number.length > 4 && (
             <button onClick={() => setShow((v) => !v)} className="text-[12px] font-semibold text-text-muted">
               {show ? t('vault.hide') : t('vault.show')}
             </button>
@@ -485,8 +534,54 @@ function VaultCard({
         </div>
       )}
 
-      {item.notes && <p className="mt-3 whitespace-pre-wrap text-[14px] text-text-soft">{tx(item.notes)}</p>}
+      {item.notes && <Notes text={tx(item.notes) ?? ''} open={isFlight} />}
     </li>
+  )
+}
+
+/**
+ * Notes rangees : « ━ Titre » = intertitre, « Libelle : valeur » = ligne de tableau,
+ * le reste en paragraphe. Repliees au-dela de 3 lignes (sauf les vols, tout ouverts).
+ */
+function Notes({ text, open }: { text: string; open: boolean }) {
+  const { t } = useI18n()
+  const lines = text.split('\n')
+  const long = !open && (lines.length > 3 || text.length > 200)
+  const [expanded, setExpanded] = useState(false)
+  const shown = long && !expanded ? lines.slice(0, 2) : lines
+  return (
+    <div className="mt-3 text-[14px] text-text-soft">
+      {shown.map((line, i) => {
+        const l = line.trim()
+        if (!l) return <div key={i} className="h-2" />
+        if (l.startsWith('━')) {
+          return (
+            <p key={i} className="mt-3 mb-1 text-[12px] font-extrabold uppercase tracking-wide text-accent">
+              {l.replace(/^━+\s*/, '')}
+            </p>
+          )
+        }
+        const m = l.match(/^([^:]{2,30}?)\s:\s(.+)$/)
+        if (m) {
+          return (
+            <div key={i} className="flex gap-3 border-b border-line/60 py-1.5 last:border-b-0">
+              <span className="w-28 shrink-0 text-[12.5px] text-text-muted">{m[1]}</span>
+              <span className="min-w-0 flex-1 font-semibold text-text">{m[2]}</span>
+            </div>
+          )
+        }
+        return (
+          <p key={i} className={`py-0.5 ${l.startsWith('⚠️') ? 'font-bold text-amber-600' : ''}`}>
+            {l}
+          </p>
+        )
+      })}
+      {long && (
+        <button onClick={() => setExpanded((v) => !v)} className="mt-1 text-[12.5px] font-semibold text-accent">
+          {expanded ? `${t('vault.less')} ▴` : `${t('vault.more')} ▾`}
+        </button>
+      )}
+    </div>
   )
 }
 

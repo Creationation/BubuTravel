@@ -52,6 +52,8 @@ export function ticketDays(notes: string | null, expires: string | null): { from
   return expires ? { from: expires, to: expires } : null
 }
 
+const isPdf = (f: string) => /\.pdf$/i.test(f)
+
 /** Confirmations de commande, recus, factures : des infos, pas des billets a presenter. */
 export const isConfirmation = (title: string) => /confirmation|commande|order|re[cç]u|receipt|facture|invoice|paiement|payment/i.test(title)
 
@@ -60,8 +62,10 @@ export async function loadTickets(all = false): Promise<Ticket[]> {
   const items = await fetchVault()
   const out: Ticket[] = []
   for (const it of items) {
-    if (it.kind !== 'ticket') continue
-    if (!all && (it.files.length === 0 || isConfirmation(it.title))) continue
+    // Les vols (cartes d'embarquement, confirmations) sont aussi des billets a presenter
+    if (it.kind !== 'ticket' && it.kind !== 'flight') continue
+    // Il faut au moins une image a montrer (les PDF s'ouvrent depuis le coffre)
+    if (!all && (!it.files.some((f) => !isPdf(f)) || isConfirmation(it.title))) continue
     const days = ticketDays(it.notes, it.expires)
     if (!days) continue
     out.push({ id: it.id, title: it.title, holder: it.holder, number: it.number, from: days.from, to: days.to, files: it.files, notes: it.notes, url: it.url, item: it })
@@ -78,6 +82,7 @@ export function eachTicketDay(t: Ticket): string[] {
 }
 
 export async function ticketImages(t: Ticket): Promise<string[]> {
-  const urls = await vaultFileUrls(t.files)
-  return t.files.map((f) => urls[f]).filter(Boolean)
+  const imgs = t.files.filter((f) => !isPdf(f))
+  const urls = await vaultFileUrls(imgs)
+  return imgs.map((f) => urls[f]).filter(Boolean)
 }

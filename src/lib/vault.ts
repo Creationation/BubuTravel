@@ -6,7 +6,7 @@ import { supabase } from './supabase'
  * compagnons de voyage, protege par un code a 5 chiffres.
  */
 
-export type VaultKind = 'identity' | 'card' | 'contact' | 'insurance' | 'ticket' | 'other'
+export type VaultKind = 'identity' | 'card' | 'contact' | 'insurance' | 'ticket' | 'flight' | 'other'
 
 export type VaultItem = {
   id: string
