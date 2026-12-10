@@ -52,12 +52,42 @@ const db = () => supabase as unknown as { from: (t: string) => ReturnType<typeof
 
 /* Copie locale des donnees du coffre : tout reste lisible sans reseau. */
 let owner = ''
-/** Les copies locales sont rangees par compte : deux comptes, deux coffres. */
+/** Vrai quand Supabase a une session valide (donc des reponses fiables). */
+let live = false
+const LAST_ACCOUNT = 'bubutravel:dernier-compte'
+/**
+ * Les copies locales sont rangees par compte : deux comptes, deux coffres.
+ * Sans session (hors ligne, jeton expire), on relit le dernier compte ouvert
+ * sur cet appareil.
+ */
 async function resolveOwner() {
-  const { data } = await supabase.auth.getSession()
-  owner = data.session?.user.id ?? ''
+  const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }))
+  live = Boolean(data.session)
+  let last = ''
+  try {
+    last = localStorage.getItem(LAST_ACCOUNT) ?? ''
+  } catch {
+    // stockage bloque
+  }
+  owner = data.session?.user.id ?? last
+}
+/** Copie de secours lisible sans compte ni reseau (page « coffre de secours »). */
+export function hasOfflineVault(): boolean {
+  try {
+    const id = localStorage.getItem(LAST_ACCOUNT)
+    return Boolean(id && localStorage.getItem(`bubutravel:coffre:${id}:rows`) && localStorage.getItem('bubutravel:vault-pin'))
+  } catch {
+    return false
+  }
+}
+export async function loadOfflineVault(): Promise<VaultItem[]> {
+  await resolveOwner()
+  return loadLocal<VaultItem[]>('rows') ?? []
 }
 function saveLocal(key: string, value: unknown) {
+  // Sans session, une liste vide renvoyee par le serveur ne veut rien dire :
+  // on ne touche jamais a la copie de secours dans ce cas.
+  if (!live || !owner) return
   try {
     localStorage.setItem(`bubutravel:coffre:${owner}:${key}`, JSON.stringify(value))
   } catch {
@@ -77,6 +107,7 @@ export { saveLocal as saveVaultLocal }
 export async function fetchVault(): Promise<VaultItem[]> {
   await resolveOwner()
   try {
+    if (!live || !navigator.onLine) throw new Error('hors ligne')
     const { data, error } = await db().from('vault_items').select('*').order('position').order('created_at')
     if (error) throw error
     const rows = (data ?? []) as unknown as VaultItem[]

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
+import { isAuthRetryableFetchError } from '@supabase/supabase-js'
 import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import type { Profile } from '../lib/types'
@@ -20,6 +21,30 @@ type AuthValue = {
 }
 
 const AuthContext = createContext<AuthValue | null>(null)
+
+/** Dernier compte ouvert sur cet appareil : sert a relire les copies locales sans reseau. */
+export const LAST_ACCOUNT = 'bubutravel:dernier-compte'
+function rememberAccount(id: string) {
+  try {
+    localStorage.setItem(LAST_ACCOUNT, id)
+  } catch {
+    // stockage bloque
+  }
+}
+
+/** Session telle que Supabase l'a gardee sur l'appareil (meme expiree). */
+function storedSession(): Session | null {
+  try {
+    for (const k of Object.keys(localStorage)) {
+      if (!/^sb-.+-auth-token$/.test(k)) continue
+      const s = JSON.parse(localStorage.getItem(k) ?? 'null') as Session | null
+      if (s?.user?.id && s.refresh_token) return s
+    }
+  } catch {
+    // illisible : pas de session gardee
+  }
+  return null
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
@@ -69,15 +94,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true
+    // Session gardee hors ligne : sans reseau, Supabase ne peut pas renouveler
+    // le jeton (valable 1 h) et renverrait vers la connexion, impossible sans
+    // reseau. On garde la derniere session connue tant que la deconnexion
+    // n'est pas reelle : le coffre et les copies locales restent ouverts.
+    let stale = false
 
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(({ data, error }) => {
       if (!active) return
+      if (!data.session && error && (isAuthRetryableFetchError(error) || !navigator.onLine)) {
+        const kept = storedSession()
+        if (kept) {
+          stale = true
+          setSession(kept)
+          setLoading(false)
+          return
+        }
+      }
       setSession(data.session)
+      if (data.session) rememberAccount(data.session.user.id)
       if (!data.session) setLoading(false)
     })
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, next) => {
       if (!active) return
+      if (!next && stale && event !== 'SIGNED_OUT') return
+      if (next) {
+        stale = false
+        rememberAccount(next.user.id)
+      }
       setSession(next)
       if (!next) {
         setProfile(null)
@@ -85,9 +130,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     })
 
+    // Retour du reseau : le jeton est renouvele, l'app repart normalement
+    const onOnline = () => {
+      if (!stale) return
+      void supabase.auth.getSession().then(({ data }) => {
+        if (!active || !data.session) return
+        stale = false
+        setSession(data.session)
+      })
+    }
+    window.addEventListener('online', onOnline)
+
     return () => {
       active = false
       sub.subscription.unsubscribe()
+      window.removeEventListener('online', onOnline)
     }
   }, [])
 

@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
+import { hasOfflineVault } from '../lib/vault'
 import { useAuth } from '../context/AuthContext'
 import ThemeToggle from '../components/ThemeToggle'
 import LanguageSwitch from '../i18n/LanguageSwitch'
@@ -66,6 +67,12 @@ export default function Login() {
           <h1 className="display text-[clamp(2.6rem,10vw,3.6rem)]">{t('app.name')}</h1>
           <p className="lede mt-4">{t('app.tagline')}</p>
         </div>
+
+        {hasOfflineVault() && (
+          <Link to="/coffre-secours" className="btn btn-accent mb-5 w-full justify-center">
+            🔐 {t('vault.rescue.open')}
+          </Link>
+        )}
 
         <div className="panel p-7">
           {mode === 'reset' ? (

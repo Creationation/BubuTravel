@@ -22,7 +22,8 @@ import SharePage from './pages/SharePage'
 import PasswordPage from './pages/PasswordPage'
 import UpdatePrompt from './components/UpdatePrompt'
 import { useT } from './i18n/I18nContext'
-import VaultPage from './pages/VaultPage'
+import VaultPage, { OfflineVaultPage } from './pages/VaultPage'
+import { hasOfflineVault } from './lib/vault'
 import Greeting from './components/Greeting'
 import { AiJobsProvider } from './context/AiJobsContext'
 import AiDock from './components/AiDock'
@@ -35,6 +36,8 @@ import { TranslationProvider } from './context/TranslationContext'
 function Protected({ children }: { children: ReactNode }) {
   const { session, loading } = useAuth()
   if (loading && !session) return <Splash />
+  // Sans reseau ni session : droit au coffre de secours (la connexion est impossible)
+  if (!session && !navigator.onLine && hasOfflineVault()) return <Navigate to="/coffre-secours" replace />
   if (!session) return <Navigate to="/login" replace />
   return (
     <PlacesProvider>
@@ -74,6 +77,8 @@ export default function App() {
             <Route path="/p/:token" element={<SharePage />} />
             {/* Arrivee du lien de reinitialisation, hors zone protegee */}
             <Route path="/motdepasse" element={<PasswordPage />} />
+            {/* Coffre lisible sans compte ni reseau, depuis la copie de l'appareil */}
+            <Route path="/coffre-secours" element={<OfflineVaultPage />} />
 
             <Route
               path="/"

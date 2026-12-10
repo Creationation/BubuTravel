@@ -15,6 +15,7 @@ import {
   cachedUrl,
   cacheVaultOffline,
   loadLocal,
+  loadOfflineVault,
   saveVaultLocal,
   deleteVaultItem,
   fetchVault,
@@ -422,6 +423,142 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
   )
 }
 
+/**
+ * Coffre de secours : s'ouvre avec le code seul, sans compte ni reseau, depuis
+ * la copie gardee sur l'appareil. Lecture seule. C'est la page qu'on ouvre au
+ * guichet quand l'app ne peut plus se connecter.
+ */
+export function OfflineVaultPage() {
+  const { t } = useI18n()
+  const tx = useTx()
+  const navigate = useNavigate()
+  const [items, setItems] = useState<VaultItem[]>([])
+  const [urls, setUrls] = useState<Record<string, string>>({})
+  const [docs, setDocs] = useState<TripDocument[]>([])
+  const [hosts, setHosts] = useState<{ stopId: string; stop: string; dates: string; hosts: StopHost[] }[]>([])
+  const [viewer, setViewer] = useState<{ urls: string[]; index: number } | null>(null)
+  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem(TAB_KEY) as Tab | null) ?? 'flight')
+
+  useEffect(() => {
+    void loadOfflineVault().then(async (list) => {
+      setItems(list)
+      setDocs(loadLocal<TripDocument[]>('docs') ?? [])
+      setHosts(loadLocal<typeof hosts>('hosts') ?? [])
+      setUrls(await vaultFileUrls(list.flatMap((i) => i.files)))
+    })
+  }, [])
+
+  const kinds = KINDS.filter((k) => items.some((i) => i.kind === k))
+  const tabs: Tab[] = [...kinds, ...(hosts.length ? (['hosts'] as Tab[]) : []), ...(docs.length ? (['docs'] as Tab[]) : [])]
+  const current: Tab = tabs.includes(tab) ? tab : (tabs[0] ?? 'flight')
+  const list = items.filter((i) => i.kind === current)
+  if (current === 'flight') list.sort((a, b) => flightDate(a).localeCompare(flightDate(b)))
+
+  return (
+    <div className="mx-auto w-full max-w-3xl px-5 pb-20 sm:px-8">
+      <PinGate>
+        <div className="pt-8">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h1 className="display text-[2.2rem]">🔐 {t('vault.rescue.title')}</h1>
+              <p className="mt-2 max-w-md text-[14px] leading-snug text-text-muted">{t('vault.rescue.lede')}</p>
+            </div>
+            <button onClick={() => navigate('/')} className="btn btn-xs shrink-0">
+              {t('vault.rescue.back')}
+            </button>
+          </div>
+
+          {items.length === 0 ? (
+            <p className="notice mt-6">{t('vault.rescue.empty')}</p>
+          ) : (
+            <>
+              <div className="nav-scroll sticky top-0 z-10 -mx-5 mt-6 flex gap-2 overflow-x-auto bg-bg/85 px-5 py-2 backdrop-blur sm:mx-0 sm:px-0">
+                {tabs.map((k) => (
+                  <button
+                    key={k}
+                    onClick={() => {
+                      setTab(k)
+                      try {
+                        localStorage.setItem(TAB_KEY, k)
+                      } catch {
+                        // onglet non retenu
+                      }
+                    }}
+                    className={`pill shrink-0 ${current === k ? 'pill-active' : ''}`}
+                  >
+                    {k === 'hosts' ? t('vault.tab.hosts') : k === 'docs' ? t('vault.tab.docs') : t(`vault.kind.${k}` as Key)}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-5">
+                {current === 'hosts' ? (
+                  <div className="space-y-4">
+                    {hosts.map((h) => (
+                      <div key={h.stopId} className="rounded-[22px] border border-line bg-surface p-4">
+                        <p className="mb-2 text-[14px] font-bold">
+                          {h.stop} <span className="num font-medium text-text-muted">{h.dates}</span>
+                        </p>
+                        {h.hosts.map((x, i) => (
+                          <p key={i} className="py-1 text-[14px]">
+                            <span className="font-semibold">{x.name}</span>
+                            {x.phone && (
+                              <a href={`tel:${x.phone.replace(/\s/g, '')}`} className="ml-2 text-accent">
+                                📞 {x.phone}
+                              </a>
+                            )}
+                            {x.note && <span className="block text-[13px] text-text-muted">{x.note}</span>}
+                          </p>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                ) : current === 'docs' ? (
+                  <ul className="overflow-hidden rounded-[22px] border border-line bg-surface">
+                    {docs.map((d) => (
+                      <li key={d.id}>
+                        <button
+                          onClick={async () => {
+                            const url = await cachedUrl(d.id)
+                            if (url) window.open(url, '_blank')
+                          }}
+                          className="flex w-full items-center gap-3 border-b border-line px-4 py-3.5 text-left last:border-b-0"
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[15px] font-semibold">{tx(d.title)}</span>
+                            {d.reference && <span className="num block font-mono text-[12px] text-text-muted">{d.reference}</span>}
+                            {d.notes && <span className="block whitespace-pre-line text-[13px] text-text-muted">{tx(d.notes)}</span>}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <ul className="space-y-3">
+                    {list.map((item) => (
+                      <VaultCard
+                        key={item.id}
+                        item={item}
+                        urls={urls}
+                        mine
+                        ownerName=""
+                        readOnly
+                        onEdit={() => undefined}
+                        onView={(index) => setViewer(imageViewer(item, urls, index))}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </PinGate>
+      {viewer && <Viewer urls={viewer.urls} index={viewer.index} onClose={() => setViewer(null)} />}
+    </div>
+  )
+}
+
 function VaultCard({
   item,
   urls,
@@ -429,6 +566,7 @@ function VaultCard({
   ownerName,
   onEdit,
   onView,
+  readOnly = false,
 }: {
   item: VaultItem
   urls: Record<string, string>
@@ -436,6 +574,7 @@ function VaultCard({
   ownerName: string
   onEdit: () => void
   onView: (index: number) => void
+  readOnly?: boolean
 }) {
   const { t, locale } = useI18n()
   const tx = useTx()
@@ -463,7 +602,7 @@ function VaultCard({
         {expired && <span className="chip chip-bad">{t('vault.expired')}</span>}
         {soon && <span className="chip chip-warn">{t('vault.expiresSoon')}</span>}
         {/* Coffre commun : on modifie aussi ce que l'autre a partage */}
-        <EditButton onClick={onEdit} label={t('vault.edit')} />
+        {!readOnly && <EditButton onClick={onEdit} label={t('vault.edit')} />}
       </div>
 
       {masked && (
