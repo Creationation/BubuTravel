@@ -28,6 +28,30 @@ import DayPicker from './DayPicker'
 import { ActivityDialog, TodoDialog } from './AgendaEditors'
 import { PencilIcon } from './icons'
 
+const MODE_ICON: Record<string, string> = { plane: '✈️', bus: '🚌', train: '🚆', boat: '⛴️', car: '🚗', taxi: '🚕', motorbike: '🛵' }
+
+/** Infos du billet (lignes « Libelle : valeur ») sous le trajet. */
+function AgendaNotes({ text }: { text: string }) {
+  return (
+    <div className="mt-3 border-t border-line pt-2">
+      {text.split('\n').map((line, i) => {
+        const l = line.trim()
+        if (!l) return null
+        if (l.startsWith('━')) return <p key={i} className="mt-2 text-[11.5px] font-extrabold uppercase tracking-wide text-accent">{l.replace(/^━+\s*/, '')}</p>
+        const m = l.match(/^([^:]{2,30}?)\s:\s(.+)$/)
+        return m ? (
+          <p key={i} className="flex gap-2 py-0.5">
+            <span className="w-24 shrink-0 text-text-muted">{m[1]}</span>
+            <span className="font-semibold">{m[2]}</span>
+          </p>
+        ) : (
+          <p key={i} className="py-0.5">{l}</p>
+        )
+      })}
+    </div>
+  )
+}
+
 type Missing = { type: 'nostop' | 'nostay' | 'notransport' | 'activity'; gap?: Gap }
 
 type Entry = {
@@ -161,6 +185,14 @@ export default function AgendaSheet({
       if (!day) return
       map.set(day, [...(map.get(day) ?? []), { ...e, day }])
     }
+    // Billet relie a un trajet : meme reference de reservation et meme jour de depart
+    const ticketFor = (s: TripStop) => {
+      if (!s.transport_ref || !s.transport_departs) return undefined
+      const ref = s.transport_ref.replace(/\s/g, '').toLowerCase()
+      const day = s.transport_departs.slice(0, 10)
+      return tickets.find((tk) => (tk.number ?? '').replace(/\s/g, '').toLowerCase() === ref && tk.from === day)
+    }
+    const linked = new Set<string>()
     for (const s of hub.stops) {
       add(s.arrive_date, { key: `a${s.id}`, time: '00:00', icon: '📍', title: t('agenda.arrive', { name: s.name }), kind: 'arrive', stop: s })
       // Hebergements : arrivee (14 h) et depart (11 h), chacun avec son nom et son adresse
@@ -172,7 +204,16 @@ export default function AgendaSheet({
       add(s.leave_date, { key: `l${s.id}`, time: '23:00', icon: '🧳', title: t('agenda.leave', { name: s.name }), kind: 'leave', stop: s })
       if (s.transport_departs) {
         const [d, h = '00:00'] = s.transport_departs.split('T')
-        add(d, { key: `t${s.id}`, time: h.slice(0, 5), icon: '🚆', title: tx(s.transport_details) || t('agenda.transport'), sub: s.transport_ref ?? undefined, kind: 'transport', stop: s })
+        const tk = ticketFor(s)
+        if (tk) linked.add(tk.id)
+        const icon = MODE_ICON[s.transport_mode ?? ''] ?? '🚆'
+        const sub = [s.transport_ref, tk && `🎟️ ${t('agenda.tickets')}`].filter(Boolean).join(' · ') || undefined
+        add(d, { key: `t${s.id}`, time: h.slice(0, 5), icon, title: tx(s.transport_details) || t('agenda.transport'), sub, kind: 'transport', stop: s, ticket: tk })
+        // Arrivee le lendemain (bus ou vol de nuit) : une ligne aussi ce jour-la
+        if (s.transport_arrives && s.transport_arrives.slice(0, 10) !== d) {
+          const [ad, ah = '00:00'] = s.transport_arrives.split('T')
+          add(ad, { key: `ta${s.id}`, time: ah.slice(0, 5), icon: '🏁', title: `${t('stop.arrives')} · ${tx(s.transport_details) || t('agenda.transport')}`, sub, kind: 'transport', stop: s, ticket: tk })
+        }
       }
     }
     for (const p of places) {
@@ -183,6 +224,7 @@ export default function AgendaSheet({
     const tripFrom = scope.range?.from ?? trip.start_date
     const tripTo = scope.range?.to ?? trip.end_date
     for (const tk of tickets) {
+      if (linked.has(tk.id)) continue // deja sur la ligne du trajet
       for (const d of eachTicketDay(tk)) {
         if (tripFrom && tripTo && (d < tripFrom || d > tripTo)) continue
         if (scope.days && !scope.onDay(d)) continue
@@ -413,7 +455,7 @@ export default function AgendaSheet({
       {editTodo && <TodoDialog todo={editTodo} hub={hub} onClose={() => setEditTodo(null)} />}
       {pick && <DayPicker trip={trip} hub={hub} day={pick} onFree={(d) => markDone(d, '')} onClose={() => setPick(null)} />}
       {check && <TripCheck trip={trip} hub={hub} go={go} onClose={() => setCheck(false)} />}
-      {detail && <EntryDetail entry={detail} trip={trip} hub={hub} go={go} onClose={() => setDetail(null)} />}
+      {detail && <EntryDetail entry={detail} trip={trip} hub={hub} go={go} onTicket={(tk) => void viewer.open(tk)} onClose={() => setDetail(null)} />}
     </Portal>
   )
 }
@@ -424,12 +466,14 @@ function EntryDetail({
   trip,
   hub,
   go,
+  onTicket,
   onClose,
 }: {
   entry: Entry
   trip: Trip
   hub: TripHub
   go: (tab: HubTab) => void
+  onTicket: (tk: Ticket) => void
   onClose: () => void
 }) {
   const { t, locale } = useI18n()
@@ -500,6 +544,12 @@ function EntryDetail({
               {s.transport_departs && <p className="num text-text-muted">{t('stop.departs')} {s.transport_departs.replace('T', ' ')}</p>}
               {s.transport_arrives && <p className="num text-text-muted">{t('stop.arrives')} {s.transport_arrives.replace('T', ' ')}</p>}
               {s.transport_ref && <p className="num text-text-muted">{t('stop.booking')} {s.transport_ref}</p>}
+              {entry.ticket && (
+                <button onClick={() => onTicket(entry.ticket!)} className="btn btn-accent mt-3 w-full">
+                  🎟️ {t('agenda.showTickets')}
+                </button>
+              )}
+              {entry.ticket?.notes && <AgendaNotes text={tx(entry.ticket.notes) ?? ''} />}
             </div>
           )}
 
