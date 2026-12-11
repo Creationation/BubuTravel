@@ -60,16 +60,54 @@ const LAST_ACCOUNT = 'bubutravel:dernier-compte'
  * Sans session (hors ligne, jeton expire), on relit le dernier compte ouvert
  * sur cet appareil.
  */
-async function resolveOwner() {
-  const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }))
-  live = Boolean(data.session)
-  let last = ''
+/**
+ * Sans reseau, Supabase peut rester bloque de longues secondes (jeton expire
+ * qu'il essaie de renouveler) : chaque appel du coffre a donc un delai maximum,
+ * apres quoi on lit la copie gardee sur l'appareil.
+ */
+function withTimeout<T>(p: PromiseLike<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('delai depasse')), ms)
+    Promise.resolve(p).then(
+      (v) => {
+        clearTimeout(t)
+        resolve(v)
+      },
+      (e) => {
+        clearTimeout(t)
+        reject(e)
+      },
+    )
+  })
+}
+/** Compte du telephone, lu directement dans le stockage (aucun reseau). */
+function localOwner(): string {
   try {
-    last = localStorage.getItem(LAST_ACCOUNT) ?? ''
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i) ?? ''
+      if (!/^sb-.+-auth-token$/.test(k)) continue
+      const id = (JSON.parse(localStorage.getItem(k) ?? 'null') as { user?: { id?: string } } | null)?.user?.id
+      if (id) return id
+    }
+    return localStorage.getItem(LAST_ACCOUNT) ?? ''
   } catch {
-    // stockage bloque
+    return ''
   }
-  owner = data.session?.user.id ?? last
+}
+async function resolveOwner() {
+  if (!navigator.onLine) {
+    live = false
+    owner = localOwner()
+    return
+  }
+  const { data } = await withTimeout(supabase.auth.getSession(), 5000).catch(() => ({ data: { session: null } }))
+  live = Boolean(data.session)
+  owner = data.session?.user.id ?? localOwner()
+}
+/** Copie locale du coffre, lue tout de suite (affichage immediat, meme sans reseau). */
+export function peekVault(): VaultItem[] {
+  if (!owner) owner = localOwner()
+  return loadLocal<VaultItem[]>('rows') ?? []
 }
 /** Copie de secours lisible sans compte ni reseau (page « coffre de secours »). */
 export function hasOfflineVault(): boolean {
@@ -108,7 +146,7 @@ export async function fetchVault(): Promise<VaultItem[]> {
   await resolveOwner()
   try {
     if (!live || !navigator.onLine) throw new Error('hors ligne')
-    const { data, error } = await db().from('vault_items').select('*').order('position').order('created_at')
+    const { data, error } = await withTimeout(db().from('vault_items').select('*').order('position').order('created_at') as unknown as PromiseLike<{ data: unknown; error: unknown }>, 10000)
     if (error) throw error
     const rows = (data ?? []) as unknown as VaultItem[]
     saveLocal('rows', rows)
@@ -184,8 +222,8 @@ export async function cacheVaultOffline(items: VaultItem[]): Promise<number> {
   const cache = await caches.open(CACHE)
   const missing: string[] = []
   for (const p of paths) if (!(await cache.match(key(p)))) missing.push(p)
-  if (missing.length && navigator.onLine) {
-    const urls = await signVaultFiles(missing)
+  if (missing.length && navigator.onLine && live) {
+    const urls = await withTimeout(signVaultFiles(missing), 10000).catch(() => ({}) as Record<string, string>)
     for (const p of missing) {
       if (!urls[p]) continue
       try {
@@ -210,7 +248,7 @@ export async function cacheUrl(id: string, url: () => Promise<string | null>): P
   if (await cache.match(key(`doc/${id}`))) return true
   if (!navigator.onLine) return false
   try {
-    const u = await url()
+    const u = await withTimeout(url(), 8000)
     if (!u) return false
     const res = await fetch(u)
     if (!res.ok) return false
@@ -242,7 +280,7 @@ export async function vaultFileUrls(paths: string[]): Promise<Record<string, str
     }
   }
   const missing = paths.filter((p) => !out[p])
-  if (missing.length && navigator.onLine) Object.assign(out, await signVaultFiles(missing).catch(() => ({})))
+  if (missing.length && navigator.onLine) Object.assign(out, await withTimeout(signVaultFiles(missing), 8000).catch(() => ({})))
   return out
 }
 
@@ -269,7 +307,8 @@ type PinRecord = { salt: string; hash: string }
 
 export async function loadPin(): Promise<PinRecord | null> {
   try {
-    const { data } = await db().from('vault_pins').select('salt, hash').maybeSingle()
+    if (!navigator.onLine) throw new Error('hors ligne')
+    const { data } = await withTimeout(db().from('vault_pins').select('salt, hash').maybeSingle() as unknown as PromiseLike<{ data: unknown }>, 5000)
     if (data) {
       localStorage.setItem(LOCAL, JSON.stringify(data))
       return data as unknown as PinRecord

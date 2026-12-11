@@ -19,6 +19,7 @@ import {
   saveVaultLocal,
   deleteVaultItem,
   fetchVault,
+  peekVault,
   saveVaultItem,
   vaultFileUrls,
   splitCard,
@@ -145,6 +146,12 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
   }
 
   const reload = useCallback(async () => {
+    // Copie du telephone d'abord : le coffre s'affiche tout de suite, reseau ou pas
+    const local = peekVault()
+    if (local.length) {
+      setItems(local)
+      void vaultFileUrls(local.flatMap((i) => i.files)).then(setUrls)
+    }
     try {
       const list = await fetchVault()
       setItems(list)
@@ -153,7 +160,7 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
       const total = new Set(list.flatMap((i) => i.files)).size
       setOffline({ ready: await cacheVaultOffline(list).catch(() => 0), total })
     } catch (err) {
-      setError(errorMessage(err))
+      if (!local.length) setError(errorMessage(err))
     }
   }, [])
 

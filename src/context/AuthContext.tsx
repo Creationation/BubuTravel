@@ -55,20 +55,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loadProfile = useCallback(async (account: User) => {
     const userId = account.id
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .maybeSingle()
+    // Copie du profil sur le telephone : sans reseau l'app s'ouvre tout de suite
+    const PROFILE_KEY = `bubutravel:profil:${userId}`
+    let kept: Profile | null = null
+    try {
+      kept = JSON.parse(localStorage.getItem(PROFILE_KEY) ?? 'null') as Profile | null
+    } catch {
+      kept = null
+    }
+    if (!navigator.onLine) {
+      setProfile(kept)
+      return
+    }
+    const timeout = new Promise<{ data: null; error: Error }>((resolve) =>
+      setTimeout(() => resolve({ data: null, error: new Error('delai depasse') }), 8000),
+    )
+    const { data, error } = await Promise.race([
+      supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
+      timeout,
+    ])
 
     if (error) {
       console.error('[auth] lecture du profil', error)
-      setProfile(null)
+      setProfile(kept)
       return
     }
 
     if (data) {
       setProfile(data)
+      try {
+        localStorage.setItem(PROFILE_KEY, JSON.stringify(data))
+      } catch {
+        // stockage plein : sans importance
+      }
       return
     }
 
@@ -100,8 +119,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // n'est pas reelle : le coffre et les copies locales restent ouverts.
     let stale = false
 
+    // Sans reseau au demarrage : on ouvre tout de suite avec le compte garde
+    // sur le telephone, sans attendre que Supabase abandonne son renouvellement.
+    if (!navigator.onLine) {
+      const kept = storedSession()
+      if (kept) {
+        stale = true
+        setSession(kept)
+        setLoading(false)
+      }
+    }
+
     supabase.auth.getSession().then(({ data, error }) => {
       if (!active) return
+      if (stale && !data.session && !navigator.onLine) return
       if (!data.session && error && (isAuthRetryableFetchError(error) || !navigator.onLine)) {
         const kept = storedSession()
         if (kept) {
