@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../i18n/I18nContext'
+import { saveFile } from '../lib/saveFile'
 
 type Props = {
   urls: string[]
@@ -22,6 +23,7 @@ export default function Lightbox({ urls, index, onIndexChange, onClose, caption,
   const settling = useRef(false)
   const [scale, setScale] = useState(1)
   const [downloading, setDownloading] = useState(false)
+  const [saved, setSaved] = useState<'saved' | 'opened' | 'update' | 'error' | null>(null)
 
   const changeScale = useCallback((next: number) => {
     setScale(Math.min(4, Math.max(1, next)))
@@ -32,21 +34,17 @@ export default function Lightbox({ urls, index, onIndexChange, onClose, caption,
     if (!url || downloading) return
     setDownloading(true)
     try {
-      const response = await fetch(url)
-      if (!response.ok) throw new Error(String(response.status))
-      const blobUrl = URL.createObjectURL(await response.blob())
-      const link = document.createElement('a')
-      const pathname = new URL(url, window.location.href).pathname
-      link.href = blobUrl
-      link.download = decodeURIComponent(pathname.split('/').pop() || `bubutravel-photo-${index + 1}.jpg`)
-      link.click()
-      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000)
+      const name = caption ? `${caption.replace(/^\P{L}+/u, '')}${urls.length > 1 ? ` ${index + 1}` : ''}` : undefined
+      const out = await saveFile(url, name)
+      setSaved(out)
+      window.setTimeout(() => setSaved(null), 4000)
     } catch {
-      window.open(url, '_blank', 'noopener,noreferrer')
+      setSaved('error')
+      window.setTimeout(() => setSaved(null), 4000)
     } finally {
       setDownloading(false)
     }
-  }, [downloading, index, urls])
+  }, [downloading, index, urls, caption])
 
   const goTo = useCallback(
     (i: number, smooth = true) => {
@@ -108,7 +106,7 @@ export default function Lightbox({ urls, index, onIndexChange, onClose, caption,
             disabled={downloading}
             className={`rounded-full px-3 py-2 text-[12px] font-bold ${light ? 'bg-black/5' : 'bg-white/15'}`}
           >
-            {downloading ? t('common.wait') : `↓ ${t('common.downloadOriginal')}`}
+            {downloading ? t('common.wait') : saved ? t(`save.${saved}`) : `↓ ${t('common.downloadOriginal')}`}
           </button>
           <button
             onClick={onClose}

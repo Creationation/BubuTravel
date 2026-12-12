@@ -32,6 +32,7 @@ import { useI18n } from '../i18n/I18nContext'
 import type { Key } from '../i18n/fr'
 import { PlusIcon } from '../components/hub/icons'
 import Lightbox from '../components/Lightbox'
+import SaveButton from '../components/SaveButton'
 import Portal from '../components/Portal'
 import VaultSharing from '../components/vault/VaultSharing'
 import type { Companion } from '../lib/companions'
@@ -394,7 +395,7 @@ function Vault({ onChangePin, addKind }: { onChangePin: () => void; addKind?: Va
             <p className="mb-3 text-[13px] text-text-muted">{t('vault.tripHint')}</p>
             <ul className="overflow-hidden rounded-[22px] border border-line bg-surface">
               {tripDocsShown.map((d) => (
-                <li key={d.id}>
+                <li key={d.id} className="flex items-center border-b border-line pr-3 last:border-b-0">
                   <button
                     onClick={async () => {
                       const w = window.open('', '_blank')
@@ -402,15 +403,15 @@ function Vault({ onChangePin, addKind }: { onChangePin: () => void; addKind?: Va
                       if (url && w) w.location.href = url
                       else w?.close()
                     }}
-                    className="flex w-full items-center gap-3 border-b border-line px-4 py-3.5 text-left last:border-b-0"
+                    className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5 text-left"
                   >
                     <span className="text-xl">{d.kind === 'flight' ? '✈️' : d.kind === 'stay' ? '🏨' : d.kind === 'insurance' ? '🛟' : '🚆'}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[15px] font-semibold">{tx(d.title)}</span>
                       {d.reference && <span className="num block font-mono text-[12px] text-text-muted">{d.reference}</span>}
                     </span>
-                    <span className="text-text-muted">›</span>
                   </button>
+                  <SaveButton compact files={async () => [{ url: (await cachedUrl(d.id)) ?? (await openDocumentUrl(d).catch(() => null)), name: tx(d.title) ?? d.title }]} />
                 </li>
               ))}
             </ul>
@@ -533,13 +534,13 @@ export function OfflineVaultPage() {
                 ) : current === 'docs' ? (
                   <ul className="overflow-hidden rounded-[22px] border border-line bg-surface">
                     {docs.map((d) => (
-                      <li key={d.id}>
+                      <li key={d.id} className="flex items-center border-b border-line pr-3 last:border-b-0">
                         <button
                           onClick={async () => {
                             const url = await cachedUrl(d.id)
                             if (url) window.open(url, '_blank')
                           }}
-                          className="flex w-full items-center gap-3 border-b border-line px-4 py-3.5 text-left last:border-b-0"
+                          className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5 text-left"
                         >
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-[15px] font-semibold">{tx(d.title)}</span>
@@ -547,6 +548,7 @@ export function OfflineVaultPage() {
                             {d.notes && <span className="block whitespace-pre-line text-[13px] text-text-muted">{tx(d.notes)}</span>}
                           </span>
                         </button>
+                        <SaveButton compact files={async () => [{ url: await cachedUrl(d.id), name: tx(d.title) ?? d.title }]} />
                       </li>
                     ))}
                   </ul>
@@ -687,6 +689,15 @@ function VaultCard({
               )
             ) : null,
           )}
+        </div>
+      )}
+      {item.files.some((f) => urls[f]) && (
+        <div className="mt-2">
+          <SaveButton
+            files={item.files
+              .filter((f) => urls[f])
+              .map((f, i, all) => ({ url: urls[f], name: `${tx(item.title) ?? item.title}${all.length > 1 ? ` ${i + 1}` : ''}` }))}
+          />
         </div>
       )}
 

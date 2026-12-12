@@ -42,6 +42,8 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Enregistrer dans Telechargements/BuBuTravel sur Android 9 et avant -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <!--
         Position : le bouton « Je suis ici » et l'enregistrement de parcours

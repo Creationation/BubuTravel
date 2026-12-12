@@ -23,6 +23,10 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         openShared(getIntent());
+        // Enregistrer photos et PDF sur le telephone (window.BubuNative.saveBase64)
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            FileSaver.attach(this, getBridge().getWebView());
+        }
         // Bouton retour du telephone : revenir en arriere dans l'app (fermer une
         // fiche, revenir a la page d'avant) et ne quitter l'app qu'au tout debut.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
