@@ -4,16 +4,24 @@ import { useI18n } from '../i18n/I18nContext'
 /**
  * Compte a rebours avant le depart : jours, heures, minutes, secondes, qui
  * defilent en direct. Pendant le voyage : « Jour X sur Y ». Apres : rien.
- * Le depart est compte a minuit (heure du telephone) le jour du debut.
+ * Le depart est compte a l'heure de depart du voyage (trips.start_time, heure
+ * du telephone), sinon a minuit le jour du debut.
  */
+export function departMs(start: string, startTime?: string | null): number {
+  const hm = startTime && /^\d{2}:\d{2}/.test(startTime) ? startTime.slice(0, 5) : '00:00'
+  return new Date(`${start}T${hm}:00`).getTime()
+}
+
 export default function Countdown({
   start,
   end,
+  startTime,
   size = 'lg',
   light = false,
 }: {
   start: string | null
   end: string | null
+  startTime?: string | null
   size?: 'lg' | 'sm'
   light?: boolean
 }) {
@@ -26,15 +34,16 @@ export default function Countdown({
   }, [])
 
   if (!start) return null
-  const startMs = new Date(`${start}T00:00:00`).getTime()
+  const dayMs = new Date(`${start}T00:00:00`).getTime()
+  const startMs = departMs(start, startTime)
   const endMs = end ? new Date(`${end}T23:59:59`).getTime() : startMs
   const ink = light ? 'text-[#fbf3e8]' : 'text-text'
   const muted = light ? 'text-[#fbf3e8]/75' : 'text-text-muted'
 
   if (now >= startMs) {
     if (now > endMs) return null
-    const day = Math.floor((now - startMs) / 86_400_000) + 1
-    const total = Math.round((endMs - startMs) / 86_400_000)
+    const day = Math.floor((now - dayMs) / 86_400_000) + 1
+    const total = Math.round((endMs - dayMs) / 86_400_000)
     return (
       <p className={`font-extrabold ${size === 'lg' ? 'text-3xl' : 'text-lg'} ${ink}`}>
         {t('hub.countdown.during', { day, total })}

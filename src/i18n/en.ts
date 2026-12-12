@@ -232,6 +232,7 @@ export const en: Dict = {
   'trips.statusDone': 'Already done',
   'trips.titleLabel': 'Trip title',
   'trips.start': 'Start',
+  'trips.startTime': 'Leaving home at',
   'trips.end': 'End',
   'trips.cover': 'Cover photo',
   'trips.coverPick': 'Choose from my photos',

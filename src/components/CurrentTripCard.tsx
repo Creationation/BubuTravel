@@ -6,7 +6,7 @@ import { formatRange } from '../lib/stats'
 import { useI18n } from '../i18n/I18nContext'
 import { useCoverUrl } from './TripCover'
 import { RouteIcon } from './hub/icons'
-import Countdown from './Countdown'
+import Countdown, { departMs } from './Countdown'
 import { autoCover } from '../lib/discover'
 import QuickBar from './QuickBar'
 import { useTx } from '../context/TranslationContext'
@@ -70,8 +70,8 @@ export default function CurrentTripCard() {
         <h2 className="display mt-4 text-[clamp(2.2rem,6vw,3.6rem)]">{tx(trip.title)}</h2>
         <p className="num mt-2 text-[14px] opacity-80">{formatRange(trip.start_date, trip.end_date, t, locale)}</p>
         <div className="mt-6 flex flex-wrap items-center gap-3">
-          {cd.kind === 'before' ? (
-            <Countdown start={trip.start_date} end={trip.end_date} size="sm" light={Boolean(cover)} />
+          {cd.kind === 'before' || (trip.start_date && Date.now() < departMs(trip.start_date, trip.start_time)) ? (
+            <Countdown start={trip.start_date} end={trip.end_date} startTime={trip.start_time} size="sm" light={Boolean(cover)} />
           ) : (
             label && <span className="display-sm num text-[1.35rem] text-accent">{label}</span>
           )}

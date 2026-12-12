@@ -86,7 +86,7 @@ export default function TripsPage() {
                         {countries.length > 0 && ` · ${countries.map(countryName).join(', ')}`}
                       </p>
                       <div className="mt-4">
-                        <Countdown start={trip.start_date} end={trip.end_date} size="sm" />
+                        <Countdown start={trip.start_date} end={trip.end_date} startTime={trip.start_time} size="sm" />
                       </div>
                     </div>
                   </Link>

@@ -23,6 +23,7 @@ export default function TripForm({ trip, onDone, onCancel }: Props) {
   const [title, setTitle] = useState(show(trip?.title) ?? '')
   const [start, setStart] = useState(trip?.start_date ?? '')
   const [end, setEnd] = useState(trip?.end_date ?? '')
+  const [startTime, setStartTime] = useState(trip?.start_time?.slice(0, 5) ?? '')
   const [cover, setCover] = useState(trip?.cover_url ?? '')
   const [notes, setNotes] = useState(show(trip?.notes) ?? '')
   const [status, setStatus] = useState<TripStatus>(trip?.status ?? 'planning')
@@ -58,6 +59,8 @@ export default function TripForm({ trip, onDone, onCancel }: Props) {
         notes: keep(trip?.notes, notes.trim()) || null,
         status,
         checklist: trip?.checklist ?? [],
+        // envoye seulement si on le touche : la colonne reste facultative
+        ...(startTime !== (trip?.start_time?.slice(0, 5) ?? '') ? { start_time: startTime || null } : {}),
       }
       const result = trip ? await editTrip(trip.id, payload) : await addTrip(payload)
       if (!trip) {
@@ -109,6 +112,13 @@ export default function TripForm({ trip, onDone, onCancel }: Props) {
             type="date"
             value={start}
             onChange={(e) => setStart(e.target.value)}
+          />
+          <label className="label mt-3">{t('trips.startTime')}</label>
+          <input
+            className="field"
+            type="time"
+            value={startTime}
+            onChange={(e) => setStartTime(e.target.value)}
           />
         </div>
         <div>

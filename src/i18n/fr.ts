@@ -243,6 +243,7 @@ export const fr = {
   'trips.statusDone': 'Déjà fait',
   'trips.titleLabel': 'Titre du voyage',
   'trips.start': 'Début',
+  'trips.startTime': 'Heure de départ de la maison',
   'trips.end': 'Fin',
   'trips.cover': 'Photo de couverture',
   'trips.coverPick': 'Choisir parmi mes photos',

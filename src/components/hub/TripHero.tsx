@@ -125,7 +125,7 @@ export default function TripHero({
               </div>
             </Reveal>
             <Reveal delay={80}>
-              <Countdown start={trip.start_date} end={trip.end_date} light />
+              <Countdown start={trip.start_date} end={trip.end_date} startTime={trip.start_time} light />
             </Reveal>
           </div>
         </div>

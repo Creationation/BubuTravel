@@ -57,6 +57,8 @@ export type Trip = {
   title: string
   start_date: string | null
   end_date: string | null
+  /** Heure de depart de la maison le premier jour (HH:MM), pour le compte a rebours. */
+  start_time?: string | null
   cover_url: string | null
   notes: string | null
   status: TripStatus
