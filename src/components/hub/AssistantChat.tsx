@@ -205,9 +205,13 @@ export default function AssistantChat({
       // Photos : dans BubuCloud (Cloudflare R2), jamais dans Supabase
       const paths: string[] = []
       const imageUrls: Record<string, string> = {}
+      // L'analyseur sait lire BubuCloud a partir de la version 2.2 ; avant : bucket prive
+      const { data: st } = await supabase.from('analyzer_status').select('version,last_seen').order('last_seen', { ascending: false }).limit(1)
+      const cloudOk = parseFloat(String((st?.[0] as { version?: string } | undefined)?.version ?? '0')) >= 2.2
       for (const { file } of files) {
         const { file: small } = await compressImage(file)
         try {
+          if (!cloudOk) throw new Error('analyseur sans BubuCloud')
           const photo = await uploadToCloud(small)
           const entry = `${R2}${photo.key}#${photo.thumb_key ?? photo.key}`
           paths.push(entry)

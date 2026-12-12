@@ -48,7 +48,7 @@ try:
 except Exception:
     pass
 
-VERSION = "2.1"
+VERSION = "2.2"  # 2.2 : assistant lit les photos BubuCloud (r2:) et les liens
 # Modele utilise par Claude Code (alias : opus, sonnet...). Compte sur l'abonnement Claude.
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "sonnet")
 # Secours via Codex CLI connecte au compte ChatGPT (jamais via une cle API).
