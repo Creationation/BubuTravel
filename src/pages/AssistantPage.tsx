@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext'
 import { usePlaces } from '../context/PlacesContext'
 import { supabase } from '../lib/supabase'
 import { useTripHub } from '../lib/useTripHub'
+import { isWatchTitle, markWatchSeen } from '../lib/tripWatch'
 import { useI18n } from '../i18n/I18nContext'
 
 type Conversation = { id: string; title: string; summary: string; updated_at: string }
@@ -47,7 +48,9 @@ export default function AssistantPage() {
       .eq('user_id', user.id)
       .order('updated_at', { ascending: false })
       .limit(100)
-    setList((data ?? []) as unknown as Conversation[])
+    // « 🔔 Points à vérifier » toujours en haut
+    const rows = (data ?? []) as unknown as Conversation[]
+    setList([...rows.filter((c) => isWatchTitle(c.title)), ...rows.filter((c) => !isWatchTitle(c.title))])
   }, [user, id])
 
   useEffect(() => {
@@ -59,6 +62,11 @@ export default function AssistantPage() {
   useEffect(() => {
     if (lastChat) void reload()
   }, [lastChat, reload])
+
+  // La conversation 🔔 ouverte : ses points sont lus (pastille effacee)
+  useEffect(() => {
+    if (conv && isWatchTitle(conv.title)) markWatchSeen(conv.id)
+  }, [conv, lastChat])
 
   const open = (c: string) => {
     setParams({ c }, { replace: true })
@@ -105,7 +113,7 @@ export default function AssistantPage() {
             ←
           </button>
           <button onClick={() => setDrawer(true)} className="min-w-0 flex-1 text-left active:opacity-70">
-            <span className="block truncate text-[15px] font-extrabold">🧭 {conv?.title || (fr ? 'Nouvelle conversation' : 'New conversation')}</span>
+            <span className="block truncate text-[15px] font-extrabold">{conv && isWatchTitle(conv.title) ? '' : '🧭 '}{conv?.title || (fr ? 'Nouvelle conversation' : 'New conversation')}</span>
             <span className="block truncate text-[12px] text-text-muted">
               {trip.title} · {fr ? `${list?.length ?? 0} conversation${(list?.length ?? 0) > 1 ? 's' : ''}` : `${list?.length ?? 0} chat${(list?.length ?? 0) > 1 ? 's' : ''}`} ▾
             </span>

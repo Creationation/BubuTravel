@@ -9,6 +9,7 @@ import { RouteIcon } from './hub/icons'
 import Countdown, { departMs } from './Countdown'
 import { autoCover } from '../lib/discover'
 import QuickBar from './QuickBar'
+import WatchCard from './hub/WatchCard'
 import { useTx } from '../context/TranslationContext'
 
 /**
@@ -80,6 +81,11 @@ export default function CurrentTripCard() {
       </div>
     </Link>
     <QuickBar tripId={trip.id} className="mt-3" />
+    {cd.kind !== 'after' && (
+      <div className="mt-3">
+        <WatchCard trip={trip} />
+      </div>
+    )}
     </>
   )
 }

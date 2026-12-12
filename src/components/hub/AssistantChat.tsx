@@ -15,6 +15,7 @@ import type { TripHub } from '../../lib/useTripHub'
 import { useI18n } from '../../i18n/I18nContext'
 import AiGauge from '../AiGauge'
 import { useScope } from '../../context/TripScope'
+import { CHECK_MARK, isCheckMessage } from '../../lib/tripWatch'
 
 const MAX_PHOTOS = 20
 const BUCKET = 'assistant'
@@ -411,7 +412,13 @@ export default function AssistantChat({
             </div>
           </div>
         )}
-        {messages.map((m) => (
+        {messages.map((m) =>
+          isCheckMessage(m.content) ? (
+            // Verification automatique : une petite ligne, pas le long texte envoye a l'assistant
+            <p key={m.id} className="fade-in py-1 text-center text-[12px] text-text-muted">
+              {CHECK_MARK} {lang === 'fr' ? 'Vérification du voyage' : 'Trip check'} · {new Date(m.created_at).toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+            </p>
+          ) : (
           <div key={m.id} className={`fade-in flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             <div
               className={`max-w-[88%] rounded-[22px] px-4 py-3 text-[15px] leading-relaxed shadow-[var(--shadow-sm)] ${
@@ -469,7 +476,8 @@ export default function AssistantChat({
               )}
             </div>
           </div>
-        ))}
+          ),
+        )}
         {waiting && (
           <div className="flex justify-start">
             <div className="w-64 rounded-[22px] rounded-bl-md border border-line bg-surface px-4 py-3">

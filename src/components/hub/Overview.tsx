@@ -12,6 +12,7 @@ import { useScope } from '../../context/TripScope'
 import { useState } from 'react'
 import QuickBar from '../QuickBar'
 import TripCheck from './TripCheck'
+import WatchCard from './WatchCard'
 import { useTx } from '../../context/TranslationContext'
 
 export type HubTab = 'overview' | 'day' | 'route' | 'todo' | 'docs' | 'cost' | 'vaccines' | 'countries' | 'ideas' | 'assistant' | 'memories'
@@ -113,6 +114,7 @@ export default function Overview({
           </span>
           <span className="text-accent">›</span>
         </button>
+        <WatchCard trip={trip} />
       </section>
       {check && <TripCheck trip={trip} hub={hub} go={go} onClose={() => setCheck(false)} />}
 
