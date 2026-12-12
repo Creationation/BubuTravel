@@ -4,6 +4,7 @@ import { useAiJobs } from '../../context/AiJobsContext'
 import { usePlaces } from '../../context/PlacesContext'
 import { searchPlaces } from '../../lib/geocode'
 import { compressImage } from '../../lib/images'
+import { cloudUrl, uploadToCloud } from '../../lib/bubucloud'
 import { supabase } from '../../lib/supabase'
 import { shortDate } from '../../lib/tripDates'
 import { addDaysIso } from '../../lib/tripDates'
@@ -19,7 +20,8 @@ const MAX_PHOTOS = 20
 const BUCKET = 'assistant'
 
 type Action = {
-  type: 'add_place' | 'schedule' | 'add_todo' | 'add_stay' | 'add_stop'
+  type: 'add_place' | 'schedule' | 'add_todo' | 'add_stay' | 'add_stop' | 'move_stop'
+  stop_id?: string
   label: string
   place_id: string
   name: string
@@ -61,7 +63,46 @@ const db = () => supabase as unknown as { from: (t: string) => ReturnType<typeof
  * (ajouter un lieu, le placer un jour, une chose a faire) qu'on applique
  * d'un toucher. La conversation est privee : chacun a la sienne.
  */
-export default function AssistantChat({ trip, hub }: { trip: Trip; hub: TripHub }) {
+/** Photo rangee dans BubuCloud : « r2:<original>#<miniature> » */
+const R2 = 'r2:'
+const r2Parts = (entry: string) => {
+  const [key, thumb] = entry.slice(R2.length).split('#')
+  return { key, thumb: thumb || key }
+}
+
+/** Les liens du texte deviennent cliquables */
+function Linked({ text }: { text: string }) {
+  const parts = text.split(/(https?:\/\/[^\s<>"')\]]+)/g)
+  return (
+    <p className="whitespace-pre-wrap break-words">
+      {parts.map((part, i) =>
+        /^https?:\/\//.test(part) ? (
+          <a key={i} href={part} target="_blank" rel="noreferrer" className="underline decoration-dotted underline-offset-2">
+            {part.length > 48 ? `${part.slice(0, 45)}…` : part}
+          </a>
+        ) : (
+          part
+        ),
+      )}
+    </p>
+  )
+}
+
+export default function AssistantChat({
+  trip,
+  hub,
+  conversationId = null,
+  onConversation,
+  page = false,
+}: {
+  trip: Trip
+  hub: TripHub
+  /** Conversation affichee ; null = nouvelle conversation (creee au premier envoi) */
+  conversationId?: string | null
+  onConversation?: (id: string) => void
+  /** Page a part (/voyages/:id/assistant) : pas de barre du bas sous la saisie */
+  page?: boolean
+}) {
   const { t, lang, locale } = useI18n()
   const { user } = useAuth()
   const { add, edit, places } = usePlaces()
@@ -103,33 +144,40 @@ export default function AssistantChat({ trip, hub }: { trip: Trip; hub: TripHub 
 
   const load = useCallback(async () => {
     if (!user) return
+    if (!conversationId) {
+      setMessages([])
+      return
+    }
     const { data } = await db()
       .from('assistant_messages')
       .select('*')
-      .eq('trip_id', trip.id)
-      .eq('user_id', user.id)
+      .eq('conversation_id', conversationId)
       .order('created_at')
-      .limit(200)
+      .limit(300)
     const list = (data ?? []) as unknown as Message[]
     setMessages(list)
-    const paths = list.flatMap((m) => m.images).filter((p) => !urls[p])
+    // Photos BubuCloud : la miniature (quelques Ko) ; anciennes photos : bucket Supabase
+    for (const entry of list.flatMap((m) => m.images).filter((p) => p.startsWith(R2) && !urls[p])) {
+      void cloudUrl(r2Parts(entry).thumb).then((u) => u && setUrls((x) => ({ ...x, [entry]: u })))
+    }
+    const paths = list.flatMap((m) => m.images).filter((p) => !p.startsWith(R2) && !urls[p])
     if (paths.length) {
       const { data: signed } = await supabase.storage.from(BUCKET).createSignedUrls(paths, 3600)
       setUrls((u) => ({ ...u, ...Object.fromEntries((signed ?? []).filter((s) => s.path && s.signedUrl).map((s) => [s.path!, s.signedUrl as string])) }))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, trip.id])
+  }, [user, trip.id, conversationId])
 
   useEffect(() => {
     void load()
     const ch = supabase
-      .channel(`assistant-${trip.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'assistant_messages', filter: `trip_id=eq.${trip.id}` }, () => void load())
+      .channel(`assistant-${trip.id}-${conversationId ?? 'new'}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'assistant_messages', filter: conversationId ? `conversation_id=eq.${conversationId}` : `trip_id=eq.${trip.id}` }, () => void load())
       .subscribe()
     return () => {
       void supabase.removeChannel(ch)
     }
-  }, [load, trip.id])
+  }, [load, trip.id, conversationId])
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
@@ -154,21 +202,44 @@ export default function AssistantChat({ trip, hub }: { trip: Trip; hub: TripHub 
     setSending(true)
     setError(null)
     try {
+      // Photos : dans BubuCloud (Cloudflare R2), jamais dans Supabase
       const paths: string[] = []
+      const imageUrls: Record<string, string> = {}
       for (const { file } of files) {
         const { file: small } = await compressImage(file)
-        const path = `${user.id}/${trip.id}/${crypto.randomUUID()}.jpg`
-        const { error: upErr } = await supabase.storage.from(BUCKET).upload(path, small, { contentType: small.type || 'image/jpeg' })
-        if (upErr) throw upErr
-        paths.push(path)
+        try {
+          const photo = await uploadToCloud(small)
+          const entry = `${R2}${photo.key}#${photo.thumb_key ?? photo.key}`
+          paths.push(entry)
+          const signed = await cloudUrl(photo.key)
+          if (signed) imageUrls[entry] = signed
+        } catch {
+          // Pas de compte BubuCloud (ou hors service) : photo reduite dans le bucket prive, comme avant
+          const path = `${user.id}/${trip.id}/${crypto.randomUUID()}.jpg`
+          const { error: upErr } = await supabase.storage.from(BUCKET).upload(path, small, { contentType: small.type || 'image/jpeg' })
+          if (upErr) throw upErr
+          paths.push(path)
+        }
+      }
+      let conv = conversationId
+      if (!conv) {
+        const { data: made, error: convErr } = await db()
+          .from('assistant_conversations')
+          .insert({ trip_id: trip.id, title: lang === 'fr' ? 'Nouvelle conversation' : 'New conversation' } as never)
+          .select('id')
+          .single()
+        if (convErr) throw convErr
+        conv = (made as unknown as { id: string }).id
+        onConversation?.(conv)
       }
       const { data, error: insErr } = await db()
         .from('assistant_messages')
-        .insert({ trip_id: trip.id, role: 'user', content: text.trim(), images: paths, status: 'pending' } as never)
+        .insert({ trip_id: trip.id, conversation_id: conv, role: 'user', content: text.trim(), images: paths, status: 'pending' } as never)
         .select()
         .single()
       if (insErr) throw insErr
-      await queue('chat', { message_id: (data as unknown as Message).id, lang }, trip.id)
+      void db().from('assistant_conversations').update({ updated_at: new Date().toISOString() } as never).eq('id', conv)
+      await queue('chat', { message_id: (data as unknown as Message).id, lang, image_urls: imageUrls }, trip.id)
       setText('')
       files.forEach((f) => URL.revokeObjectURL(f.preview))
       setFiles([])
@@ -185,6 +256,14 @@ export default function AssistantChat({ trip, hub }: { trip: Trip; hub: TripHub 
     try {
       if (a.type === 'schedule' && a.place_id) {
         await edit(a.place_id, { visit_date: a.date || null, plan_time: a.time || null, ...(a.minutes ? { plan_minutes: a.minutes } : {}) })
+      } else if (a.type === 'move_stop') {
+        const stop = hub.allStops.find((s) => s.id === a.stop_id)
+        const leave = a.leave_date || ''
+        if (!stop) throw new Error(lang === 'fr' ? 'Étape introuvable.' : 'Stop not found.')
+        if (!a.date || !leave || leave <= a.date) throw new Error(lang === 'fr' ? 'Les dates de cette étape sont invalides.' : 'The stop dates are invalid.')
+        const overlaps = hub.allStops.some((s) => s.id !== stop.id && s.arrive_date && s.leave_date && a.date < s.leave_date && s.arrive_date < leave)
+        if (overlaps) throw new Error(lang === 'fr' ? 'Ces dates chevauchent une autre étape. Demande à l’assistant de décaler aussi l’étape voisine.' : 'These dates overlap another stop. Ask the assistant to move the neighbouring stop too.')
+        await hub.editStop(stop.id, { arrive_date: a.date, leave_date: leave })
       } else if (a.type === 'add_todo') {
         await hub.addTodo({ title: a.name || a.label, notes: a.notes || null, kind: 'todo', due_at: a.date ? `${a.date}T09:00` : null })
       } else if (a.type === 'add_stay') {
@@ -286,7 +365,7 @@ export default function AssistantChat({ trip, hub }: { trip: Trip; hub: TripHub 
 
   return (
     <div className="flex flex-col">
-      <div className="mb-4 flex items-center gap-3">
+      <div className={`mb-4 flex items-center gap-3 ${page ? 'hidden' : ''}`}>
         <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[linear-gradient(140deg,#ffb38a,#ff7f57_50%,#c56fd0)] text-2xl shadow-[var(--shadow-sm)]">
           🧭
         </span>
@@ -339,7 +418,19 @@ export default function AssistantChat({ trip, hub }: { trip: Trip; hub: TripHub 
                 <div className={`mb-2 grid gap-1.5 ${m.images.length === 1 ? 'grid-cols-1' : 'grid-cols-3'}`}>
                   {m.images.map((p) =>
                     urls[p] ? (
-                      <a key={p} href={urls[p]} target="_blank" rel="noreferrer" className="block aspect-square overflow-hidden rounded-xl bg-black/10">
+                      <a
+                        key={p}
+                        href={urls[p]}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => {
+                          // BubuCloud : la miniature s'affiche, l'original s'ouvre au toucher
+                          if (!p.startsWith(R2)) return
+                          e.preventDefault()
+                          void cloudUrl(r2Parts(p).key).then((u) => u && window.open(u, '_blank', 'noopener'))
+                        }}
+                        className="block aspect-square overflow-hidden rounded-xl bg-black/10"
+                      >
                         <img src={urls[p]} alt="" className="h-full w-full object-cover" />
                       </a>
                     ) : (
@@ -348,7 +439,7 @@ export default function AssistantChat({ trip, hub }: { trip: Trip; hub: TripHub 
                   )}
                 </div>
               )}
-              {m.content && <p className="whitespace-pre-wrap">{m.content}</p>}
+              {m.content && <Linked text={m.content} />}
               {m.actions.length > 0 && (
                 <div className="mt-3 space-y-1.5">
                   {m.actions.map((a, i) => {
@@ -362,7 +453,7 @@ export default function AssistantChat({ trip, hub }: { trip: Trip; hub: TripHub 
                           done ? 'border-[var(--color-olive)] bg-[rgba(124,135,103,0.12)]' : 'border-accent/40 bg-[var(--halo)]'
                         }`}
                       >
-                        <span>{done ? '✅' : a.type === 'add_todo' ? '📝' : a.type === 'add_stay' ? '🛏️' : a.type === 'schedule' ? '📅' : '📍'}</span>
+                        <span>{done ? '✅' : a.type === 'add_todo' ? '📝' : a.type === 'add_stay' ? '🛏️' : a.type === 'schedule' ? '📅' : a.type === 'move_stop' ? '🔀' : a.type === 'add_stop' ? '🏙️' : '📍'}</span>
                         <span className="min-w-0 flex-1">
                           {a.label}
                           {a.date && <span className="block text-[11px] font-normal text-text-muted">{shortDate(a.date, locale, true)}{a.leave_date ? ` – ${shortDate(a.leave_date, locale, true)}` : ''}{a.time && ` · ${a.time}`}</span>}
@@ -388,7 +479,7 @@ export default function AssistantChat({ trip, hub }: { trip: Trip; hub: TripHub 
       {error && <p className="notice notice-bad mb-3">{error}</p>}
 
       {/* Zone de saisie, collee en bas */}
-      <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 rounded-[24px] border border-line bg-surface-solid p-2.5 shadow-[var(--shadow-md)] sm:bottom-4">
+      <div className={`sticky z-10 rounded-[24px] border border-line bg-surface-solid p-2.5 shadow-[var(--shadow-md)] ${page ? 'bottom-[calc(0.75rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(4.5rem+env(safe-area-inset-bottom))] sm:bottom-4'}`}>
         {files.length > 0 && (
           <div className="nav-scroll mb-2 flex gap-2 overflow-x-auto">
             {files.map((f, i) => (

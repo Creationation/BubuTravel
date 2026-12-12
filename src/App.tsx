@@ -31,6 +31,7 @@ import ExpensesPage from './pages/ExpensesPage'
 import ParcoursPage from './pages/ParcoursPage'
 import StaysPage from './pages/StaysPage'
 import SwipePage from './pages/SwipePage'
+import AssistantPage from './pages/AssistantPage'
 import { TranslationProvider } from './context/TranslationContext'
 
 function Protected({ children }: { children: ReactNode }) {
@@ -109,6 +110,14 @@ export default function App() {
               element={
                 <Protected>
                   <TripView />
+                </Protected>
+              }
+            />
+            <Route
+              path="/voyages/:id/assistant"
+              element={
+                <Protected>
+                  <AssistantPage />
                 </Protected>
               }
             />

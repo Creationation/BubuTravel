@@ -26,7 +26,6 @@ import TripAssistant from '../components/hub/TripAssistant'
 import IdeasTab from '../components/hub/IdeasTab'
 import CountriesTab from '../components/hub/CountriesTab'
 import DayPlanTab from '../components/hub/DayPlanTab'
-import AssistantChat from '../components/hub/AssistantChat'
 import { MODES, modeKey } from '../components/hub/StopForm'
 import { useI18n } from '../i18n/I18nContext'
 import TripHero from '../components/hub/TripHero'
@@ -109,6 +108,10 @@ export default function TripView() {
 
   const autoAdd = params.get('ajout') === '1'
   const tab = (TABS.find((x) => x.id === params.get('onglet'))?.id ?? 'overview') as HubTab
+  // L'assistant a sa propre page : l'ancien onglet y mene
+  useEffect(() => {
+    if (tab === 'assistant') navigate(`/voyages/${id}/assistant`, { replace: true })
+  }, [tab, id, navigate])
   const go = (next: HubTab) => {
     setParams(next === 'overview' ? {} : { onglet: next }, { replace: true })
     window.scrollTo({ top: Math.min(window.scrollY, 380), behavior: 'smooth' })
@@ -248,7 +251,6 @@ export default function TripView() {
             />
           )}
           {tab === 'day' && <DayPlanTab trip={trip} hub={hub} />}
-          {tab === 'assistant' && <AssistantChat trip={trip} hub={hub} />}
           {tab === 'route' && <RouteTab trip={trip} hub={hub} autoAdd={autoAdd} onOpenAssistant={() => setAssistant(true)} />}
           {tab === 'todo' && <TodoTab hub={hub} autoAdd={autoAdd} />}
           {tab === 'cost' && <CostTab trip={trip} hub={hub} />}

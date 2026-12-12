@@ -33,7 +33,7 @@ export default function QuickBar({ tripId, className = '' }: { tripId: string; c
         ))}
       </div>
       <button
-        onClick={() => navigate(`/voyages/${tripId}?onglet=assistant`)}
+        onClick={() => navigate(`/voyages/${tripId}/assistant`)}
         className="mt-2 flex w-full items-center gap-3 rounded-[20px] border border-line bg-surface-solid px-4 py-3 text-left shadow-[var(--shadow-sm)] transition-transform active:scale-[0.98]"
       >
         <span className="text-[1.6rem] leading-none">💬</span>

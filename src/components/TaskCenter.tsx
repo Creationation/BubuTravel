@@ -42,7 +42,7 @@ export function useJobGo(onDone?: () => void) {
     const placeId = j.input?.place_id as string | undefined
     if (placeId) navigate(`/carte?lieu=${placeId}`)
     else if (j.kind === 'host_search') navigate('/hebergements')
-    else if (j.kind === 'chat' && j.trip_id) navigate(`/voyages/${j.trip_id}?onglet=assistant`)
+    else if (j.kind === 'chat' && j.trip_id) navigate(`/voyages/${j.trip_id}/assistant`)
     else if (j.kind === 'day_plan' && j.trip_id) navigate(`/voyages/${j.trip_id}?onglet=day&jour=${j.input?.day ?? ''}`)
     else if (j.trip_id) navigate(`/voyages/${j.trip_id}?onglet=route`)
   }

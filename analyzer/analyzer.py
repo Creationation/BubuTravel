@@ -1771,9 +1771,11 @@ class DayPlan(BaseModel):
 
 
 class ChatAction(BaseModel):
-    type: Literal["add_place", "schedule", "add_todo", "add_stay", "add_stop"] = Field(
-        description="add_place : ajouter un lieu a visiter ; schedule : placer un lieu existant un jour ; add_todo : ajouter une chose a faire"
+    type: Literal["add_place", "schedule", "add_todo", "add_stay", "add_stop", "move_stop"] = Field(
+        description="add_place : ajouter un lieu a visiter ; schedule : placer (ou deplacer) un lieu existant un jour ; add_todo : ajouter une chose a faire ; "
+        "add_stay : hebergement d'une etape ; add_stop : nouvelle ville ; move_stop : changer les dates d'une etape existante (stop_id, date = arrivee, leave_date = depart)"
     )
+    stop_id: str = Field(default="", description="Pour move_stop : id de l'etape existante (liste des etapes) ; sinon chaine vide")
     label: str = Field(description="Texte du bouton, court, ex. « Ajouter le marché flottant le 15/12 »")
     place_id: str = Field(description="Pour schedule : id du lieu existant ; sinon chaine vide")
     name: str = Field(description="Pour add_place : nom court du lieu ; pour add_todo : la tache")
@@ -1799,6 +1801,8 @@ class ChatReply(BaseModel):
     reply: str = Field(description="La reponse, naturelle et chaleureuse, comme dans une vraie conversation. Pas de pave : paragraphes courts")
     questions: list[str] = Field(description="Questions a poser s'il manque une information pour bien faire, sinon liste vide")
     actions: list[ChatAction] = Field(description="Propositions concretes a appliquer d'un toucher (0 a 6)")
+    title: str = Field(default="", description="Titre court de toute la conversation (3 a 6 mots, avec un emoji), ex. « 🛕 Temples de Bangkok »")
+    summary: str = Field(default="", description="Resume a jour de TOUTE la conversation (ancien resume + ce nouvel echange) : decisions, envies, infos utiles, 1200 caracteres max")
 
 
 SLOT_BRIEF = """Propose LE meilleur moment du voyage pour faire cette activite.
@@ -1872,11 +1876,25 @@ Si les photos montrent une reservation d'hebergement ou des messages d'un hote (
 propose TOUJOURS une action add_stay qui recopie exactement ce qui est lisible : name (nom de l'hebergement),
 date (jour d'arrivee), city, stay_address, stay_url, host_name, host_phone, host_email, booking_ref et arrival
 (heures d'arrivee/depart, code, boite a cles, wifi). N'invente rien : champ vide si ce n'est pas ecrit.
+Pour deplacer un lieu deja dans le voyage a un autre jour ou une autre heure : action schedule (son id). Pour
+changer les dates d'une etape existante : action move_stop (stop_id de la liste des etapes, nouvelles dates
+d'arrivee et de depart, sans chevaucher les autres etapes ; dis clairement ce que ca change pour les etapes voisines).
+LIENS : si le message contient des liens, leur contenu analyse est plus bas (video : images extraites dans ce
+dossier, a regarder TOUTES avec Read, plus la transcription de la voix et la legende). Dis ce que montre chaque lien
+(lieux precis, ville, prix, horaires, astuces) et propose les actions utiles (add_place avec le vrai nom et la ville,
+schedule le bon jour si les voyageurs sont dans cette ville). Pour une simple page web, lis-la avec WebFetch.
+Renseigne aussi « title » (titre court de la conversation) et « summary » (resume a jour de toute la conversation).
 {lang}
 
 {snapshot}
 
---- Conversation jusqu'ici ---
+--- Resume de la conversation (messages plus anciens) ---
+{summary}
+
+--- Liens envoyes dans le nouveau message ---
+{links}
+
+--- Conversation jusqu'ici (derniers messages) ---
 {history}
 
 --- Nouveau message ---
@@ -2010,7 +2028,7 @@ def chat_details(trip_id: str, stops: list[dict]) -> str:
     """
     lines = ["", "Trajets et notes des etapes (le trajet est celui qui QUITTE l'etape) :"]
     for s in stops:
-        lines.append(f"## {s['name']} ({s.get('country') or ''}) du {s.get('arrive_date') or '?'} au {s.get('leave_date') or '?'}")
+        lines.append(f"## {s['name']} ({s.get('country') or ''}) du {s.get('arrive_date') or '?'} au {s.get('leave_date') or '?'} [stop_id {s['id']}]")
         if s.get("stay_name") or s.get("stay_address"):
             lines.append(f"Logement : {s.get('stay_name') or ''}, {s.get('stay_address') or ''}".strip(", "))
         if s.get("transport_mode") or s.get("transport_details"):
@@ -2031,42 +2049,132 @@ def chat_details(trip_id: str, stops: list[dict]) -> str:
     return "\n".join(lines)
 
 
+CHAT_URL_RE = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
+R2_HOST_RE = re.compile(r"^https://[a-z0-9.-]+\.r2\.cloudflarestorage\.com/", re.I)
+
+
+def chat_links(text: str, tmp: Path) -> tuple[str, list[str]]:
+    """
+    Liens d'un message de l'assistant (3 au plus) : video des reseaux = images
+    extraites + transcription + legende, Google Maps = nom et coordonnees,
+    page web = titre et description (l'assistant la lit avec WebFetch).
+    Rien n'est stocke : tout reste dans le dossier temporaire de la demande.
+    """
+    urls = list(dict.fromkeys(u.rstrip(".,;!?") for u in CHAT_URL_RE.findall(text or "")))[:3]
+    if not urls:
+        return "(aucun lien)", []
+    blocks: list[str] = []
+    names: list[str] = []
+    for n, url in enumerate(urls, 1):
+        final = resolve_url(url)
+        lines = [f"Lien {n} : {url}" + (f" (resolu : {final})" if final != url else "")]
+        try:
+            if ("google." in final and "/maps" in final) or "goo.gl/maps" in url or "maps.app.goo.gl" in url:
+                lines.append("Google Maps : " + (maps_info(final) or "rien de lisible"))
+            else:
+                sub = tmp / f"lien{n}"
+                sub.mkdir(exist_ok=True)
+                info, video = download(final, sub)
+                if video:
+                    duration = info.get("duration") or video_duration(video)
+                    frames = extract_frames(video, sub, float(duration or 0))
+                    for f in (frames[::2] if len(frames) > 8 else frames):  # 8 images par video suffisent
+                        target = f"lien{n}_{f.name}"
+                        f.replace(tmp / target)
+                        names.append(target)
+                    transcript = transcribe(video, sub)
+                    video.unlink(missing_ok=True)
+                    lines.append(f"Video {duration or '?'} s, images : {', '.join(x for x in names if x.startswith(f'lien{n}_')) or 'aucune'}")
+                    if transcript:
+                        lines.append("Transcription de la voix : " + transcript[:6000])
+                subs = subtitles_text(sub)
+                meta = page_meta(final) if not info else {}
+                lines += [
+                    f"Plateforme : {info.get('extractor_key') or ''}",
+                    f"Titre : {info.get('title') or meta.get('og:title') or meta.get('title') or ''}",
+                    f"Auteur : {info.get('uploader') or info.get('channel') or ''}",
+                    "Legende / description : " + (info.get("description") or meta.get("og:description") or meta.get("description") or "")[:3000],
+                    f"Lieu indique : {info.get('location') or ''}",
+                ]
+                if subs:
+                    lines.append("Sous-titres : " + subs[:4000])
+                if not info and not meta:
+                    lines.append("Contenu non recupere : lis la page avec WebFetch.")
+        except Exception as err:
+            lines.append(f"Analyse impossible ({str(err)[:120]}) : essaie WebFetch.")
+        blocks.append("\n".join(x for x in lines if x and not x.endswith(": ")))
+    return "\n\n".join(blocks), names
+
+
 def job_chat(job: dict, req: dict, tmp: Path) -> dict:
     msg = (sb("GET", "assistant_messages", params={"id": f"eq.{req.get('message_id')}", "select": "*"}) or [None])[0]
     if not msg:
         raise RuntimeError("Message introuvable")
     trip_id, user_id = msg["trip_id"], msg["user_id"]
+    conv_id = msg.get("conversation_id")
+    conv = (sb("GET", "assistant_conversations", params={"id": f"eq.{conv_id}", "select": "*"}) or [None])[0] if conv_id else None
+    scope = {"conversation_id": f"eq.{conv_id}"} if conv_id else {"trip_id": f"eq.{trip_id}", "user_id": f"eq.{user_id}"}
     history_rows = sb("GET", "assistant_messages", params={
-        "trip_id": f"eq.{trip_id}", "user_id": f"eq.{user_id}", "created_at": f"lt.{msg['created_at']}",
-        "order": "created_at.desc", "limit": "24", "select": "role,content",
+        **scope, "created_at": f"lt.{msg['created_at']}",
+        "order": "created_at.desc", "limit": "16", "select": "role,content",
     }) or []
-    history = "\n".join(f"{'Moi' if h['role'] == 'user' else 'Assistant'} : {h['content']}" for h in reversed(history_rows)) or "(debut de la conversation)"
+    history = "\n".join(f"{'Moi' if h['role'] == 'user' else 'Assistant'} : {h['content'][:3000]}" for h in reversed(history_rows)) or "(debut de la conversation)"
+    # Photos : cles BubuCloud « r2:... » (liens signes fournis par l'app, valables 12 h)
+    # ou anciens chemins du bucket Supabase « assistant »
+    signed = req.get("image_urls") or {}
     names = []
     for i, path in enumerate((msg.get("images") or [])[:20]):
-        r = requests.get(f"{SB_URL}/storage/v1/object/{ASSISTANT_BUCKET}/{path}",
-                         headers={"apikey": SB_KEY, "Authorization": f"Bearer {SB_KEY}"}, timeout=60)
+        try:
+            if path.startswith("r2:"):
+                url = signed.get(path) or ""
+                if not R2_HOST_RE.match(url):
+                    continue
+                r = requests.get(url, timeout=60)
+                key = path[3:].split("#")[0]  # « r2:<original>#<miniature> »
+                ext = key.rsplit(".", 1)[-1].lower() if "." in key.rsplit("/", 1)[-1] else "jpg"
+            else:
+                r = requests.get(f"{SB_URL}/storage/v1/object/{ASSISTANT_BUCKET}/{path}",
+                                 headers={"apikey": SB_KEY, "Authorization": f"Bearer {SB_KEY}"}, timeout=60)
+                ext = path.rsplit(".", 1)[-1].lower() if "." in path else "jpg"
+        except Exception:
+            continue
         if r.status_code < 300:
-            ext = path.rsplit(".", 1)[-1].lower() if "." in path else "jpg"
+            if ext not in ("jpg", "jpeg", "png", "webp", "gif", "heic"):
+                ext = "jpg"
             name = f"photo_{i + 1:02d}.{ext}"
             (tmp / name).write_bytes(r.content)
             names.append(name)
+    links, link_frames = chat_links(msg.get("content") or "", tmp)
     prof = (sb("GET", "profiles", params={"id": f"eq.{user_id}", "select": "display_name,lang"}) or [{}])[0]
     snapshot, _trip, stops, _places = trip_snapshot(trip_id)
     snapshot += chat_details(trip_id, stops)
+    all_images = names + link_frames
     prompt = CHAT_BRIEF.format(
-        who=prof.get("display_name") or "ce voyageur", images=", ".join(names) or "aucune",
+        who=prof.get("display_name") or "ce voyageur", images=", ".join(all_images) or "aucune",
         lang=lang_line(req.get("lang") or prof.get("lang") or "fr"), snapshot=snapshot, history=history,
+        summary=(conv or {}).get("summary") or "(aucun)", links=links,
         message=msg.get("content") or "(photos sans texte)",
     )
-    tools = ["WebSearch", "WebFetch"] + (["Read"] if names else [])
-    data = claude_json(prompt, ChatReply, cwd=tmp, tools=tools, timeout=1200, codex_images=[tmp / name for name in names])
+    tools = ["WebSearch", "WebFetch"] + (["Read"] if all_images else [])
+    data = claude_json(prompt, ChatReply, cwd=tmp, tools=tools, timeout=1200, codex_images=[tmp / name for name in all_images])
     text = data["reply"].strip()
     if data.get("questions"):
         text += "\n\n" + "\n".join(f"❓ {q}" for q in data["questions"])
     row = sb("POST", "assistant_messages", body={
         "trip_id": trip_id, "user_id": user_id, "role": "assistant", "content": text, "actions": data.get("actions") or [],
+        **({"conversation_id": conv_id} if conv_id else {}),
     }, prefer="return=representation")
     sb("PATCH", "assistant_messages", params={"id": f"eq.{msg['id']}"}, body={"status": "done"}, prefer="return=minimal")
+    if conv:
+        patch = {"updated_at": now_iso()}
+        if (data.get("summary") or "").strip():
+            patch["summary"] = data["summary"].strip()[:2000]
+        if (data.get("title") or "").strip() and conv.get("title") in ("", "Nouvelle conversation", "New conversation"):
+            patch["title"] = data["title"].strip()[:80]
+        try:
+            sb("PATCH", "assistant_conversations", params={"id": f"eq.{conv_id}"}, body=patch, prefer="return=minimal")
+        except Exception as err:
+            log(f"  conversation non mise a jour : {str(err)[:160]}")
     return {"message_id": row[0]["id"] if row else None}
 
 
