@@ -40,7 +40,8 @@ public class FileSaver {
     }
 
     static void attach(Activity activity, WebView web) {
-        web.addJavascriptInterface(new FileSaver(activity), "BubuNative");
+        FileSaver saver = new FileSaver(activity);
+        web.addJavascriptInterface(saver, "BubuNative");
         web.setDownloadListener((url, userAgent, contentDisposition, mimeType, length) -> {
             if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) return;
             try {
@@ -54,9 +55,9 @@ public class FileSaver {
                 req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, FOLDER + "/" + name);
                 DownloadManager dm = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
                 dm.enqueue(req);
-                toast("⬇ " + name);
+                saver.toast("⬇ " + name);
             } catch (Exception e) {
-                toast("Téléchargement impossible");
+                saver.toast("Téléchargement impossible");
             }
         });
     }
