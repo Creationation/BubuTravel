@@ -743,6 +743,11 @@ def inline_schema(model: type[BaseModel]) -> dict:
             # refuser explicitement les proprietes non declarees.
             if out.get("type") == "object":
                 out["additionalProperties"] = False
+                # Mode strict de Codex : TOUTES les proprietes doivent etre
+                # listees dans required (un champ a valeur par defaut faisait
+                # echouer l'assistant : « Missing 'host_name' »)
+                if isinstance(out.get("properties"), dict):
+                    out["required"] = list(out["properties"].keys())
             return out
         if isinstance(node, list):
             return [resolve(v) for v in node]
@@ -1997,6 +2002,35 @@ def job_day_plan(job: dict, req: dict, tmp: Path) -> dict:
 ASSISTANT_BUCKET = "assistant"
 
 
+def chat_details(trip_id: str, stops: list[dict]) -> str:
+    """
+    Ce que l'assistant doit savoir en plus des lieux : trajets (vols, bus,
+    heures, references), notes de chaque etape et choses a faire. Jamais le
+    coffre (cartes, numeros de papiers) : rien de sensible ne part au modele.
+    """
+    lines = ["", "Trajets et notes des etapes (le trajet est celui qui QUITTE l'etape) :"]
+    for s in stops:
+        lines.append(f"## {s['name']} ({s.get('country') or ''}) du {s.get('arrive_date') or '?'} au {s.get('leave_date') or '?'}")
+        if s.get("stay_name") or s.get("stay_address"):
+            lines.append(f"Logement : {s.get('stay_name') or ''}, {s.get('stay_address') or ''}".strip(", "))
+        if s.get("transport_mode") or s.get("transport_details"):
+            lines.append(
+                f"Trajet suivant ({s.get('transport_mode') or '?'}) : depart {s.get('transport_departs') or '?'}, "
+                f"arrivee {s.get('transport_arrives') or '?'}, ref {s.get('transport_ref') or '-'}. {s.get('transport_details') or ''}"
+            )
+        if s.get("notes"):
+            lines.append("Notes : " + str(s["notes"])[:1500])
+    todos = sb("GET", "trip_todos", params={
+        "trip_id": f"eq.{trip_id}", "done": "eq.false", "select": "title,due_at,notes", "order": "due_at.asc.nullslast", "limit": "60",
+    }) or []
+    if todos:
+        lines += ["", "Choses a faire (non cochees) :"]
+        for t in todos:
+            due = (t.get("due_at") or "")[:10]
+            lines.append(f"- {t['title']}" + (f" (avant le {due})" if due else "") + (f" : {str(t['notes'])[:200]}" if t.get("notes") else ""))
+    return "\n".join(lines)
+
+
 def job_chat(job: dict, req: dict, tmp: Path) -> dict:
     msg = (sb("GET", "assistant_messages", params={"id": f"eq.{req.get('message_id')}", "select": "*"}) or [None])[0]
     if not msg:
@@ -2017,7 +2051,8 @@ def job_chat(job: dict, req: dict, tmp: Path) -> dict:
             (tmp / name).write_bytes(r.content)
             names.append(name)
     prof = (sb("GET", "profiles", params={"id": f"eq.{user_id}", "select": "display_name,lang"}) or [{}])[0]
-    snapshot, *_ = trip_snapshot(trip_id)
+    snapshot, _trip, stops, _places = trip_snapshot(trip_id)
+    snapshot += chat_details(trip_id, stops)
     prompt = CHAT_BRIEF.format(
         who=prof.get("display_name") or "ce voyageur", images=", ".join(names) or "aucune",
         lang=lang_line(req.get("lang") or prof.get("lang") or "fr"), snapshot=snapshot, history=history,

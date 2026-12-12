@@ -1043,6 +1043,8 @@ export const tripEn: Record<keyof typeof tripFr, string> = {
   'fb.delGeneric': "Delete this?",
   'fb.deleted': "Deleted",
   'todo.edit': "Edit task",
+  'qb.chat': "Talk to the assistant",
+  'qb.chatHint': "Knows the whole trip. Claude, or ChatGPT when the limit is reached.",
   'qb.tickets': "Tickets",
   'qb.stay': "Where I sleep",
   'qb.sos': "Emergency",

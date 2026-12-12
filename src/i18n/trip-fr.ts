@@ -1058,6 +1058,8 @@ export const tripFr = {
   'fb.delGeneric': "Supprimer ceci ?",
   'fb.deleted': "Supprimé",
   'todo.edit': "Modifier la tâche",
+  'qb.chat': "Parler à l'assistant",
+  'qb.chatHint': "Il connaît tout le voyage. Claude, ou ChatGPT si la limite est atteinte.",
   'qb.tickets': "Billets",
   'qb.stay': "Où je dors",
   'qb.sos': "Urgences",

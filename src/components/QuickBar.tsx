@@ -32,6 +32,17 @@ export default function QuickBar({ tripId, className = '' }: { tripId: string; c
           </button>
         ))}
       </div>
+      <button
+        onClick={() => navigate(`/voyages/${tripId}?onglet=assistant`)}
+        className="mt-2 flex w-full items-center gap-3 rounded-[20px] border border-line bg-surface-solid px-4 py-3 text-left shadow-[var(--shadow-sm)] transition-transform active:scale-[0.98]"
+      >
+        <span className="text-[1.6rem] leading-none">💬</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] font-extrabold leading-tight">{t('qb.chat')}</span>
+          <span className="block text-[12px] leading-snug text-text-muted">{t('qb.chatHint')}</span>
+        </span>
+        <span className="text-text-muted">›</span>
+      </button>
       {tickets && <TicketsSheet onClose={() => setTickets(false)} />}
     </>
   )
