@@ -48,7 +48,7 @@ try:
 except Exception:
     pass
 
-VERSION = "2.2"  # 2.2 : assistant lit les photos BubuCloud (r2:) et les liens
+VERSION = "2.3"  # 2.2 : assistant lit les photos BubuCloud (r2:) et les liens
 # Modele utilise par Claude Code (alias : opus, sonnet...). Compte sur l'abonnement Claude.
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "sonnet")
 # Secours via Codex CLI connecte au compte ChatGPT (jamais via une cle API).
@@ -1803,6 +1803,7 @@ class ChatReply(BaseModel):
     actions: list[ChatAction] = Field(description="Propositions concretes a appliquer d'un toucher (0 a 6)")
     title: str = Field(default="", description="Titre court de toute la conversation (3 a 6 mots, avec un emoji), ex. « 🛕 Temples de Bangkok »")
     summary: str = Field(default="", description="Resume a jour de TOUTE la conversation (ancien resume + ce nouvel echange) : decisions, envies, infos utiles, 1200 caracteres max")
+    memory: list[str] = Field(default_factory=list, description="Ta memoire durable de ce voyageur pour ce voyage, valable pour TOUTES ses conversations : la liste COMPLETE a jour (ancienne memoire + ce que tu viens d'apprendre ou ce qui vient d'etre decide ou regle), un fait court et sur par ligne (ex. « Diego : passeport belge », « TDAC remplie », « Bateau du 14/12 : decide de ne rien changer »). 40 lignes max, retire ce qui est perime. Jamais de numero de carte, de mot de passe ni de code")
 
 
 SLOT_BRIEF = """Propose LE meilleur moment du voyage pour faire cette activite.
@@ -1884,9 +1885,17 @@ dossier, a regarder TOUTES avec Read, plus la transcription de la voix et la leg
 (lieux precis, ville, prix, horaires, astuces) et propose les actions utiles (add_place avec le vrai nom et la ville,
 schedule le bon jour si les voyageurs sont dans cette ville). Pour une simple page web, lis-la avec WebFetch.
 Renseigne aussi « title » (titre court de la conversation) et « summary » (resume a jour de toute la conversation).
+MEMOIRE : ta memoire (plus bas) contient des faits surs : ne redemande JAMAIS une information qui y est, ne
+reexplique pas ce qui est deja regle. Ne te repete pas : ce que tu as deja dit dans la conversation, rappelle-le
+en quelques mots au plus. Pour une verification du voyage (message qui commence par 🔎), mets d'abord ce qui est
+NOUVEAU ou a change depuis la derniere verification ; un point deja signale et toujours ouvert tient en une ligne
+courte. Renvoie toujours « memory » complete et a jour.
 {lang}
 
 {snapshot}
+
+--- Ta memoire (faits surs, toutes conversations confondues) ---
+{memory}
 
 --- Resume de la conversation (messages plus anciens) ---
 {summary}
@@ -2106,6 +2115,37 @@ def chat_links(text: str, tmp: Path) -> tuple[str, list[str]]:
     return "\n\n".join(blocks), names
 
 
+MEMORY_MARK = "🧠"
+
+
+def chat_memory(trip_id: str, user_id: str) -> tuple[dict | None, list[str]]:
+    """Memoire durable de l'assistant : une ligne « 🧠 Mémoire » de assistant_conversations
+    (texte de quelques Ko, lu en une requete), un fait par ligne dans summary."""
+    try:
+        row = (sb("GET", "assistant_conversations", params={
+            "trip_id": f"eq.{trip_id}", "user_id": f"eq.{user_id}", "title": f"like.{MEMORY_MARK}*",
+            "order": "created_at", "limit": "1", "select": "id,summary",
+        }) or [None])[0]
+    except Exception:
+        return None, []
+    lines = [l.strip() for l in ((row or {}).get("summary") or "").splitlines() if l.strip()]
+    return row, lines
+
+
+def save_chat_memory(trip_id: str, user_id: str, row: dict | None, old: list[str], new: list[str]) -> None:
+    new = [re.sub(r"\s+", " ", l).strip()[:200] for l in new if l and l.strip()][:40]
+    if not new or new == old:
+        return
+    text = chr(10).join(new)
+    try:
+        if row:
+            sb("PATCH", "assistant_conversations", params={"id": f"eq.{row['id']}"}, body={"summary": text}, prefer="return=minimal")
+        else:
+            sb("POST", "assistant_conversations", body={"trip_id": trip_id, "user_id": user_id, "title": f"{MEMORY_MARK} Mémoire", "summary": text}, prefer="return=minimal")
+    except Exception as err:
+        log(f"  memoire non enregistree : {str(err)[:160]}")
+
+
 def job_chat(job: dict, req: dict, tmp: Path) -> dict:
     msg = (sb("GET", "assistant_messages", params={"id": f"eq.{req.get('message_id')}", "select": "*"}) or [None])[0]
     if not msg:
@@ -2149,7 +2189,9 @@ def job_chat(job: dict, req: dict, tmp: Path) -> dict:
     snapshot, _trip, stops, _places = trip_snapshot(trip_id)
     snapshot += chat_details(trip_id, stops)
     all_images = names + link_frames
+    mem_row, memory = chat_memory(trip_id, user_id)
     prompt = CHAT_BRIEF.format(
+        memory=chr(10).join(f"- {l}" for l in memory) or "(vide)",
         who=prof.get("display_name") or "ce voyageur", images=", ".join(all_images) or "aucune",
         lang=lang_line(req.get("lang") or prof.get("lang") or "fr"), snapshot=snapshot, history=history,
         summary=(conv or {}).get("summary") or "(aucun)", links=links,
@@ -2165,6 +2207,7 @@ def job_chat(job: dict, req: dict, tmp: Path) -> dict:
         **({"conversation_id": conv_id} if conv_id else {}),
     }, prefer="return=representation")
     sb("PATCH", "assistant_messages", params={"id": f"eq.{msg['id']}"}, body={"status": "done"}, prefer="return=minimal")
+    save_chat_memory(trip_id, user_id, mem_row, memory, data.get("memory") or [])
     if conv:
         patch = {"updated_at": now_iso()}
         if (data.get("summary") or "").strip():

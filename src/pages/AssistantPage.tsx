@@ -34,6 +34,15 @@ export default function AssistantPage() {
   const [list, setList] = useState<Conversation[] | null>(null)
   const [drawer, setDrawer] = useState(false)
   const [confirmDel, setConfirmDel] = useState<string | null>(null)
+  const [memory, setMemory] = useState<Conversation | null>(null)
+  const memLines = (memory?.summary ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
+
+  async function forget(i: number) {
+    if (!memory) return
+    const next = memLines.filter((_, k) => k !== i).join('\n')
+    setMemory({ ...memory, summary: next })
+    await db().from('assistant_conversations').update({ summary: next } as never).eq('id', memory.id)
+  }
 
   const asked = params.get('c')
   const current = asked === 'new' ? null : (asked ?? list?.[0]?.id ?? null)
@@ -49,7 +58,10 @@ export default function AssistantPage() {
       .order('updated_at', { ascending: false })
       .limit(100)
     // « 🔔 Points à vérifier » toujours en haut
-    const rows = (data ?? []) as unknown as Conversation[]
+    const all = (data ?? []) as unknown as Conversation[]
+    // « 🧠 Mémoire » : pas une conversation, la memoire durable de l'assistant
+    setMemory(all.find((c) => c.title.startsWith('🧠')) ?? null)
+    const rows = all.filter((c) => !c.title.startsWith('🧠'))
     setList([...rows.filter((c) => isWatchTitle(c.title)), ...rows.filter((c) => !isWatchTitle(c.title))])
   }, [user, id])
 
@@ -165,6 +177,26 @@ export default function AssistantPage() {
               >
                 ＋ {fr ? 'Nouvelle conversation' : 'New chat'}
               </button>
+              {memLines.length > 0 && (
+                <details className="mb-3 rounded-2xl border border-line bg-surface p-3">
+                  <summary className="cursor-pointer text-[14px] font-bold">
+                    🧠 {fr ? `Ce que l’assistant retient (${memLines.length})` : `What the assistant remembers (${memLines.length})`}
+                  </summary>
+                  <p className="mt-1 text-[12px] text-text-muted">
+                    {fr ? 'Valable pour toutes tes conversations : il ne te redemande pas ces infos. Dis-lui dans le chat si quelque chose change.' : 'Used in all your chats so it never asks again. Tell it in the chat if something changes.'}
+                  </p>
+                  <ul className="mt-2 space-y-1">
+                    {memLines.map((l, i) => (
+                      <li key={i} className="flex items-start gap-2 text-[13px] leading-snug">
+                        <span className="min-w-0 flex-1">• {l}</span>
+                        <button onClick={() => void forget(i)} className="shrink-0 rounded-full bg-surface-2 px-2 text-[12px]" aria-label={fr ? 'Oublier' : 'Forget'}>
+                          ✕
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
               {(list ?? []).length === 0 && <p className="py-4 text-center text-[13px] text-text-muted">{fr ? 'Aucune conversation pour l’instant.' : 'No chats yet.'}</p>}
               <div className="space-y-2">
                 {(list ?? []).map((c) => (
