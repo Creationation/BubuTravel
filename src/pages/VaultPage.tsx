@@ -108,14 +108,14 @@ export default function VaultPage() {
             navigate('/coffre', { replace: true })
           }}
         >
-          <Vault onChangePin={() => setChanging(true)} />
+          <Vault onChangePin={() => setChanging(true)} addKind={(params.get('ajouter') as VaultKind | null) ?? undefined} />
         </PinGate>
       </div>
     </AppShell>
   )
 }
 
-function Vault({ onChangePin }: { onChangePin: () => void }) {
+function Vault({ onChangePin, addKind }: { onChangePin: () => void; addKind?: VaultKind }) {
   const { t, locale, lang } = useI18n()
   const tx = useTx()
   const { user } = useAuth()
@@ -144,6 +144,16 @@ function Vault({ onChangePin }: { onChangePin: () => void }) {
       // stockage bloque : l'onglet n'est simplement pas retenu
     }
   }
+
+  // ?ajouter=flight : on arrive de « Mes billets » pour ajouter une carte d'embarquement
+  const addDone = useRef(false)
+  useEffect(() => {
+    if (!addKind || addDone.current || !KINDS.includes(addKind)) return
+    addDone.current = true
+    setTab(addKind)
+    setEditing(addKind)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addKind])
 
   const reload = useCallback(async () => {
     // Copie du telephone d'abord : le coffre s'affiche tout de suite, reseau ou pas

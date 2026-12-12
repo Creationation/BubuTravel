@@ -80,7 +80,7 @@ export default function TicketsSheet({ onClose }: { onClose: () => void }) {
                   disabled={tk.files.length === 0}
                   className={`flex w-full items-center gap-3.5 rounded-[22px] border border-line bg-surface p-4 text-left shadow-[var(--shadow-sm)] transition-transform active:scale-[0.98] ${past ? 'opacity-60' : ''}`}
                 >
-                  <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[var(--halo)] text-3xl">🎟️</span>
+                  <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[var(--halo)] text-3xl">{tk.item.kind === 'flight' ? '✈️' : '🎟️'}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[15.5px] font-extrabold leading-snug">{tx(tk.title)}</span>
                     <span className="num mt-0.5 block text-[12.5px] capitalize text-text-muted">{range}</span>
@@ -90,8 +90,11 @@ export default function TicketsSheet({ onClose }: { onClose: () => void }) {
               )
             })}
           </div>
-          <div className="border-t border-line p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-            <Link to="/coffre" onClick={onClose} className="btn w-full">
+          <div className="grid gap-2 border-t border-line p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+            <Link to="/coffre?ajouter=flight" onClick={onClose} className="btn btn-accent w-full justify-center">
+              ➕ {t('tk.addBoarding')}
+            </Link>
+            <Link to="/coffre" onClick={onClose} className="btn w-full justify-center">
               🔐 {t('tk.vault')}
             </Link>
           </div>

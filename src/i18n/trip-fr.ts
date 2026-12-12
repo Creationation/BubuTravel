@@ -992,6 +992,7 @@ export const tripFr = {
   'tk.title': "Mes billets",
   'tk.empty': "Aucun billet pour l'instant. Ajoutez-les dans le coffre (catégorie Billets) avec leur QR code.",
   'tk.show': "Afficher",
+  'tk.addBoarding': "Ajouter une carte d'embarquement ou un billet",
   'tk.vault': "Ouvrir le coffre",
   'tk.events': "Billets et réservations",
   'agenda.free': "Rien de prévu ce jour-là",

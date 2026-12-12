@@ -977,6 +977,7 @@ export const tripEn: Record<keyof typeof tripFr, string> = {
   'tk.title': "My tickets",
   'tk.empty': "No tickets yet. Add them in the vault (Tickets category) with their QR code.",
   'tk.show': "Show",
+  'tk.addBoarding': "Add a boarding pass or ticket",
   'tk.vault': "Open the vault",
   'tk.events': "Tickets and bookings",
   'agenda.free': "Nothing planned that day",
